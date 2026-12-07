@@ -9,6 +9,7 @@
     </div>
 
     <form class="form" id="bookForm" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-field">
             <label for="isbnInput">ISBN (10 or 13 digits)</label>
             <div class="scan-row">

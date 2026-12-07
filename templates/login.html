@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Sign In — LibraryOS{% endblock %}
+
+{% block content %}
+<div class="form-card" style="max-width: 420px; margin-top: 2rem;">
+    <div class="form-header">
+        <h1>Admin Sign In</h1>
+        <p class="page-subtitle">Enter your administrator credentials to manage LibraryOS.</p>
+    </div>
+
+    <form class="form" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-field">
+            <label for="usernameInput">Username</label>
+            <input type="text" id="usernameInput" name="username" required autocomplete="username" autofocus>
+        </div>
+
+        <div class="form-field">
+            <label for="passwordInput">Password</label>
+            <input type="password" id="passwordInput" name="password" required autocomplete="current-password">
+        </div>
+
+        <div class="form-actions">
+            <button class="btn btn-primary" type="submit" style="width: 100%;">Sign In</button>
+        </div>
+    </form>
+</div>
+{% endblock %}

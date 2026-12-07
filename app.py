@@ -2,48 +2,113 @@
 Library Management System - Flask Application
 Features:
 - Book Management (CRUD, ISBN barcode scanning, OpenLibrary API auto-fill)
-- Member Management with borrowing histories
-- Issue / Return workflows with automatic overdue calculation and fine tracking
-- One-click loan renewal (+7 or +14 days)
+- Member Management (CRUD, borrowing history profiles)
+- Issue / Return / Renewal workflows with automatic overdue calculation, fine tracking, and loan limits
 - Live Analytics Dashboard with Chart.js visualization
 - CSV Data Export for Books, Members, and Loan Records
 - Standalone and on-demand reminder dispatch
-- Dark / Light responsive interface
+- Dual Database Support: SQLite (local default) & PostgreSQL (via DATABASE_URL)
+- CSRF Protection & Optional Admin Authentication (via ADMIN_PASSWORD)
 """
 
-import os
-import sqlite3
 import csv
+import hmac
 import io
+import os
+import secrets
+import sqlite3
 from datetime import datetime, timedelta
+
+import requests as pyrequests
 from flask import (
     Flask,
+    Response,
+    abort,
+    flash,
+    jsonify,
+    redirect,
     render_template,
     request,
-    redirect,
+    session,
     url_for,
-    flash,
-    Response,
-    jsonify,
 )
-import requests as pyrequests
+
+try:
+    import psycopg2
+    import psycopg2.extras
+    HAS_PSYCOPG2 = True
+except ImportError:
+    psycopg2 = None
+    HAS_PSYCOPG2 = False
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "dev-library-secret-key-2026")
+app.secret_key = os.environ.get("SECRET_KEY") or os.urandom(32)
+
 DB_PATH = os.path.join(os.path.dirname(__file__), "library.db")
+RAW_DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+if RAW_DATABASE_URL.startswith("postgres://"):
+    RAW_DATABASE_URL = RAW_DATABASE_URL.replace("postgres://", "postgresql://", 1)
+USE_POSTGRES = bool(RAW_DATABASE_URL and HAS_PSYCOPG2)
 
-DAILY_FINE_RATE = float(os.environ.get("DAILY_FINE_RATE", 5.0))  # Currency units per day
+DAILY_FINE_RATE = float(os.environ.get("DAILY_FINE_RATE", 5.0))
+CURRENCY_SYMBOL = os.environ.get("CURRENCY_SYMBOL", "₹")
+MAX_ACTIVE_LOANS = int(os.environ.get("MAX_ACTIVE_LOANS", 5))
+MAX_RENEWALS = int(os.environ.get("MAX_RENEWALS", 2))
+
+ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "admin")
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
+AUTH_ENABLED = bool(ADMIN_PASSWORD)
+
+INTEGRITY_ERRORS = (sqlite3.IntegrityError, psycopg2.IntegrityError) if HAS_PSYCOPG2 else (sqlite3.IntegrityError,)
 
 
 # ==============================================================================
-# Database Helpers & Migration
+# Database Abstraction (SQLite + PostgreSQL)
 # ==============================================================================
+
+class DbConn:
+    """Unified database connection wrapper supporting SQLite and PostgreSQL."""
+
+    def __init__(self, conn, is_postgres=False):
+        self._conn = conn
+        self.is_postgres = is_postgres
+
+    def _adapt_sql(self, sql):
+        if self.is_postgres:
+            return sql.replace("?", "%s")
+        return sql
+
+    def execute(self, sql, params=()):
+        adapted = self._adapt_sql(sql)
+        if self.is_postgres:
+            cur = self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+            cur.execute(adapted, params)
+            return cur
+        return self._conn.execute(adapted, params)
+
+    def executemany(self, sql, seq_of_params):
+        adapted = self._adapt_sql(sql)
+        if self.is_postgres:
+            cur = self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+            cur.executemany(adapted, seq_of_params)
+            return cur
+        return self._conn.executemany(adapted, seq_of_params)
+
+    def commit(self):
+        self._conn.commit()
+
+    def close(self):
+        self._conn.close()
+
 
 def get_db():
+    if USE_POSTGRES:
+        conn = psycopg2.connect(RAW_DATABASE_URL)
+        return DbConn(conn, is_postgres=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    return conn
+    return DbConn(conn, is_postgres=False)
 
 
 def calculate_fine(due_date_str, return_date_str=None):
@@ -62,9 +127,52 @@ def calculate_fine(due_date_str, return_date_str=None):
 def init_db():
     """Initializes tables and safely applies migrations if columns are missing."""
     conn = get_db()
-    cur = conn.cursor()
+    if USE_POSTGRES:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS books (
+                id SERIAL PRIMARY KEY,
+                title TEXT NOT NULL,
+                author TEXT NOT NULL,
+                isbn TEXT UNIQUE,
+                category TEXT NOT NULL DEFAULT 'General',
+                quantity INTEGER NOT NULL DEFAULT 1,
+                available INTEGER NOT NULL DEFAULT 1
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS members (
+                id SERIAL PRIMARY KEY,
+                name TEXT NOT NULL,
+                email TEXT UNIQUE NOT NULL,
+                phone TEXT,
+                created_at TEXT DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS issues (
+                id SERIAL PRIMARY KEY,
+                book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+                member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+                issue_date TEXT NOT NULL,
+                due_date TEXT NOT NULL,
+                return_date TEXT,
+                fine_amount DOUBLE PRECISION DEFAULT 0.0,
+                fine_paid INTEGER DEFAULT 0,
+                renewal_count INTEGER DEFAULT 0
+            )
+            """
+        )
+        conn.commit()
+        conn.close()
+        return
 
-    cur.executescript(
+    raw_conn = conn._conn
+    raw_conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS books (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -101,7 +209,7 @@ def init_db():
     )
     conn.commit()
 
-    # Safe Schema Migrations for existing databases
+    # Safe Schema Migrations for existing SQLite databases
     existing_book_cols = [c["name"] for c in conn.execute("PRAGMA table_info(books)").fetchall()]
     if "category" not in existing_book_cols:
         conn.execute("ALTER TABLE books ADD COLUMN category TEXT NOT NULL DEFAULT 'General'")
@@ -121,7 +229,7 @@ def init_db():
 def seed_books():
     """Populates initial book collection and sample activity if empty."""
     conn = get_db()
-    count = conn.execute("SELECT COUNT(*) c FROM books").fetchone()["c"]
+    count = conn.execute("SELECT COUNT(*) AS c FROM books").fetchone()["c"]
     if count == 0:
         famous_books = [
             ("To Kill a Mockingbird", "Harper Lee", "9780061120084", "Fiction", 4),
@@ -137,27 +245,27 @@ def seed_books():
             ("Clean Code", "Robert C. Martin", "9780132350884", "Technology", 5),
             ("Atomic Habits", "James Clear", "9780735211292", "Self-Help", 5),
         ]
-        conn.executemany(
-            "INSERT OR IGNORE INTO books (title, author, isbn, category, quantity, available) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            [(t, a, i, c, q, q) for t, a, i, c, q in famous_books],
-        )
+        for t, a, i, c, q in famous_books:
+            conn.execute(
+                "INSERT INTO books (title, author, isbn, category, quantity, available) "
+                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                (t, a, i, c, q, q),
+            )
         conn.commit()
 
-        # Seed sample members and initial loan demo
         sample_members = [
             ("Alice Smith", "alice.smith@example.com", "555-0101"),
             ("Bob Jones", "bob.jones@example.com", "555-0102"),
             ("Charlie Brown", "charlie.b@example.com", "555-0103"),
             ("Diana Prince", "diana.p@example.com", "555-0104"),
         ]
-        conn.executemany(
-            "INSERT OR IGNORE INTO members (name, email, phone) VALUES (?, ?, ?)",
-            sample_members,
-        )
+        for name, email, phone in sample_members:
+            conn.execute(
+                "INSERT INTO members (name, email, phone) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+                (name, email, phone),
+            )
         conn.commit()
 
-        # Seed realistic loan records
         today = datetime.today().date()
         book1 = conn.execute("SELECT id FROM books WHERE title LIKE '1984%'").fetchone()
         book2 = conn.execute("SELECT id FROM books WHERE title LIKE 'To Kill a%'").fetchone()
@@ -166,27 +274,24 @@ def seed_books():
         member2 = conn.execute("SELECT id FROM members WHERE email='bob.jones@example.com'").fetchone()
 
         if book1 and member1:
-            # Active normal issue
             issue_d = (today - timedelta(days=4)).isoformat()
             due_d = (today + timedelta(days=10)).isoformat()
             conn.execute(
                 "INSERT INTO issues (book_id, member_id, issue_date, due_date) VALUES (?, ?, ?, ?)",
                 (book1["id"], member1["id"], issue_d, due_d),
             )
-            conn.execute("UPDATE books SET available = available - 1 WHERE id=?", (book1["id"],))
+            conn.execute("UPDATE books SET available = available - 1 WHERE id = ?", (book1["id"],))
 
         if book2 and member2:
-            # Overdue issue for demo
             issue_d = (today - timedelta(days=20)).isoformat()
             due_d = (today - timedelta(days=3)).isoformat()
             conn.execute(
                 "INSERT INTO issues (book_id, member_id, issue_date, due_date) VALUES (?, ?, ?, ?)",
                 (book2["id"], member2["id"], issue_d, due_d),
             )
-            conn.execute("UPDATE books SET available = available - 1 WHERE id=?", (book2["id"],))
+            conn.execute("UPDATE books SET available = available - 1 WHERE id = ?", (book2["id"],))
 
         if book3 and member1:
-            # Returned issue with fine demo
             issue_d = (today - timedelta(days=30)).isoformat()
             due_d = (today - timedelta(days=16)).isoformat()
             ret_d = (today - timedelta(days=14)).isoformat()
@@ -201,29 +306,98 @@ def seed_books():
 
 
 # ==============================================================================
+# Security: CSRF Protection, Authentication & Context Globals
+# ==============================================================================
+
+def get_csrf_token():
+    if "_csrf_token" not in session:
+        session["_csrf_token"] = secrets.token_hex(32)
+    return session["_csrf_token"]
+
+
+def get_asset_version():
+    css_path = os.path.join(os.path.dirname(__file__), "static", "style.css")
+    try:
+        return str(int(os.path.getmtime(css_path)))
+    except OSError:
+        return "2"
+
+
+@app.context_processor
+def inject_globals():
+    return {
+        "csrf_token": get_csrf_token,
+        "currency_symbol": CURRENCY_SYMBOL,
+        "max_active_loans": MAX_ACTIVE_LOANS,
+        "max_renewals": MAX_RENEWALS,
+        "auth_enabled": AUTH_ENABLED,
+        "is_authenticated": bool(session.get("authenticated")) or not AUTH_ENABLED,
+        "asset_v": get_asset_version(),
+    }
+
+
+@app.before_request
+def enforce_security():
+    # 1. Optional Admin Authentication
+    if AUTH_ENABLED and request.endpoint not in ("login", "static", None):
+        if not session.get("authenticated"):
+            return redirect(url_for("login", next=request.full_path))
+
+    # 2. CSRF Validation on all POST requests
+    if request.method == "POST":
+        sent_token = request.form.get("csrf_token", "")
+        expected_token = session.get("_csrf_token", "")
+        if not expected_token or not hmac.compare_digest(sent_token, expected_token):
+            abort(400, description="Invalid or missing CSRF token.")
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if not AUTH_ENABLED:
+        return redirect(url_for("index"))
+
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        if hmac.compare_digest(username, ADMIN_USERNAME) and hmac.compare_digest(password, ADMIN_PASSWORD):
+            session["authenticated"] = True
+            flash("Signed in successfully.", "success")
+            next_url = request.args.get("next") or url_for("index")
+            return redirect(next_url)
+        flash("Invalid username or password.", "error")
+
+    return render_template("login.html")
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    session.pop("authenticated", None)
+    flash("You have been signed out.", "info")
+    return redirect(url_for("login") if AUTH_ENABLED else url_for("index"))
+
+
+# ==============================================================================
 # Dashboard Route
 # ==============================================================================
 
 @app.route("/")
 def index():
     conn = get_db()
-    total_books = conn.execute("SELECT COALESCE(SUM(quantity), 0) c FROM books").fetchone()["c"]
-    available_books = conn.execute("SELECT COALESCE(SUM(available), 0) c FROM books").fetchone()["c"]
-    total_members = conn.execute("SELECT COUNT(*) c FROM members").fetchone()["c"]
-    active_issues = conn.execute("SELECT COUNT(*) c FROM issues WHERE return_date IS NULL").fetchone()["c"]
+    total_books = conn.execute("SELECT COALESCE(SUM(quantity), 0) AS c FROM books").fetchone()["c"]
+    available_books = conn.execute("SELECT COALESCE(SUM(available), 0) AS c FROM books").fetchone()["c"]
+    total_members = conn.execute("SELECT COUNT(*) AS c FROM members").fetchone()["c"]
+    active_issues = conn.execute("SELECT COUNT(*) AS c FROM issues WHERE return_date IS NULL").fetchone()["c"]
 
-    # Fines metrics
     total_fines_collected = conn.execute(
-        "SELECT COALESCE(SUM(fine_amount), 0.0) c FROM issues WHERE fine_paid = 1"
+        "SELECT COALESCE(SUM(fine_amount), 0.0) AS c FROM issues WHERE fine_paid = 1"
     ).fetchone()["c"]
 
-    # --- Chart: Most borrowed books ---
     top_books_rows = conn.execute(
         """
         SELECT books.title, COUNT(issues.id) AS times_borrowed
         FROM issues
         JOIN books ON books.id = issues.book_id
-        GROUP BY issues.book_id
+        GROUP BY books.id, books.title
         ORDER BY times_borrowed DESC
         LIMIT 5
         """
@@ -231,31 +405,40 @@ def index():
     top_books_labels = [r["title"] for r in top_books_rows]
     top_books_counts = [r["times_borrowed"] for r in top_books_rows]
 
-    # --- Chart: Monthly borrowing trends ---
-    monthly_rows = conn.execute(
-        """
-        SELECT strftime('%Y-%m', issue_date) AS month, COUNT(*) AS c
-        FROM issues
-        GROUP BY month
-        ORDER BY month
-        LIMIT 6
-        """
-    ).fetchall()
+    if USE_POSTGRES:
+        monthly_rows = conn.execute(
+            """
+            SELECT SUBSTRING(issue_date, 1, 7) AS month, COUNT(*) AS c
+            FROM issues
+            GROUP BY month
+            ORDER BY month
+            LIMIT 6
+            """
+        ).fetchall()
+    else:
+        monthly_rows = conn.execute(
+            """
+            SELECT strftime('%Y-%m', issue_date) AS month, COUNT(*) AS c
+            FROM issues
+            GROUP BY month
+            ORDER BY month
+            LIMIT 6
+            """
+        ).fetchall()
     monthly_labels = [r["month"] for r in monthly_rows]
     monthly_counts = [r["c"] for r in monthly_rows]
 
-    # --- Overdue vs On-time Breakdown ---
     today_str = datetime.today().date().isoformat()
     overdue_count = conn.execute(
-        "SELECT COUNT(*) c FROM issues WHERE return_date IS NULL AND due_date < ?", (today_str,)
+        "SELECT COUNT(*) AS c FROM issues WHERE return_date IS NULL AND due_date < ?", (today_str,)
     ).fetchone()["c"]
     on_time_count = max(active_issues - overdue_count, 0)
 
-    # --- Recent Activity Feed (Latest 6 transactions) ---
     recent_activity = conn.execute(
         """
-        SELECT issues.id, books.title AS book_title, members.name AS member_name,
-               issues.issue_date, issues.due_date, issues.return_date, issues.fine_amount
+        SELECT issues.id, books.title AS book_title, members.id AS member_id,
+               members.name AS member_name, issues.issue_date, issues.due_date,
+               issues.return_date, issues.fine_amount
         FROM issues
         JOIN books ON books.id = issues.book_id
         JOIN members ON members.id = issues.member_id
@@ -316,7 +499,7 @@ def lookup_isbn(isbn):
 
 
 # ==============================================================================
-# Books Management (CRUD + Search + Category + CSV Export)
+# Books Management (CRUD + Search + Category + Sort + CSV Export)
 # ==============================================================================
 
 @app.route("/books")
@@ -331,7 +514,8 @@ def books():
     params = []
 
     if search:
-        query += " AND (title LIKE ? OR author LIKE ? OR isbn LIKE ? OR category LIKE ?)"
+        like_op = "ILIKE" if USE_POSTGRES else "LIKE"
+        query += f" AND (title {like_op} ? OR author {like_op} ? OR isbn {like_op} ? OR category {like_op} ?)"
         params.extend([f"%{search}%", f"%{search}%", f"%{search}%", f"%{search}%"])
 
     if status_filter == "available":
@@ -392,7 +576,7 @@ def add_book():
             )
             conn.commit()
             flash(f'"{title}" added to library catalog successfully!', "success")
-        except sqlite3.IntegrityError:
+        except INTEGRITY_ERRORS:
             flash(f"A book with ISBN {isbn} already exists in the catalog.", "error")
         finally:
             conn.close()
@@ -436,7 +620,7 @@ def edit_book(book_id):
             )
             conn.commit()
             flash("Book details updated successfully.", "success")
-        except sqlite3.IntegrityError:
+        except INTEGRITY_ERRORS:
             flash("Another book with this ISBN already exists.", "error")
         finally:
             conn.close()
@@ -450,7 +634,7 @@ def edit_book(book_id):
 def delete_book(book_id):
     conn = get_db()
     active = conn.execute(
-        "SELECT COUNT(*) c FROM issues WHERE book_id = ? AND return_date IS NULL", (book_id,)
+        "SELECT COUNT(*) AS c FROM issues WHERE book_id = ? AND return_date IS NULL", (book_id,)
     ).fetchone()["c"]
 
     if active > 0:
@@ -467,13 +651,13 @@ def delete_book(book_id):
 @app.route("/books/export")
 def export_books_csv():
     conn = get_db()
-    books = conn.execute("SELECT id, title, author, isbn, category, quantity, available FROM books ORDER BY title").fetchall()
+    books_rows = conn.execute("SELECT id, title, author, isbn, category, quantity, available FROM books ORDER BY title").fetchall()
     conn.close()
 
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(["ID", "Title", "Author", "ISBN", "Category", "Total Copies", "Available Copies", "Issued Copies"])
-    for b in books:
+    for b in books_rows:
         issued = b["quantity"] - b["available"]
         writer.writerow([b["id"], b["title"], b["author"], b["isbn"] or "N/A", b["category"], b["quantity"], b["available"], issued])
 
@@ -485,7 +669,7 @@ def export_books_csv():
 
 
 # ==============================================================================
-# Members Management (CRUD + Stats + History + CSV Export)
+# Members Management (CRUD + Detail Profile & History + CSV Export)
 # ==============================================================================
 
 @app.route("/members")
@@ -495,14 +679,15 @@ def members():
 
     query = """
         SELECT members.*,
-               COUNT(CASE WHEN issues.return_date IS NULL THEN 1 END) AS active_loans,
+               COUNT(CASE WHEN issues.return_date IS NULL AND issues.id IS NOT NULL THEN 1 END) AS active_loans,
                COUNT(issues.id) AS total_borrowed
         FROM members
         LEFT JOIN issues ON issues.member_id = members.id
     """
     params = []
     if search:
-        query += " WHERE members.name LIKE ? OR members.email LIKE ? OR members.phone LIKE ?"
+        like_op = "ILIKE" if USE_POSTGRES else "LIKE"
+        query += f" WHERE members.name {like_op} ? OR members.email {like_op} ? OR members.phone {like_op} ?"
         params.extend([f"%{search}%", f"%{search}%", f"%{search}%"])
 
     query += " GROUP BY members.id ORDER BY members.name ASC"
@@ -510,6 +695,53 @@ def members():
     conn.close()
 
     return render_template("members.html", members=rows, search=search)
+
+
+@app.route("/members/<int:member_id>")
+def member_detail(member_id):
+    conn = get_db()
+    member = conn.execute("SELECT * FROM members WHERE id = ?", (member_id,)).fetchone()
+    if not member:
+        conn.close()
+        flash("Member not found.", "error")
+        return redirect(url_for("members"))
+
+    raw_history = conn.execute(
+        """
+        SELECT issues.*, books.title AS book_title, books.author AS book_author, books.isbn AS book_isbn
+        FROM issues
+        JOIN books ON books.id = issues.book_id
+        WHERE issues.member_id = ?
+        ORDER BY issues.return_date IS NOT NULL, issues.id DESC
+        """,
+        (member_id,),
+    ).fetchall()
+    conn.close()
+
+    today_str = datetime.today().date().isoformat()
+    history = []
+    active_count = 0
+    total_fines_paid = 0.0
+    for row in raw_history:
+        r = dict(row)
+        is_returned = r["return_date"] is not None
+        if not is_returned:
+            active_count += 1
+        if r["fine_paid"]:
+            total_fines_paid += float(r["fine_amount"] or 0.0)
+        calc_fine, overdue_days = calculate_fine(r["due_date"], r["return_date"] if is_returned else None)
+        r["current_fine"] = r["fine_amount"] if is_returned else calc_fine
+        r["is_overdue"] = not is_returned and r["due_date"] < today_str
+        r["overdue_days"] = overdue_days
+        history.append(r)
+
+    return render_template(
+        "member_detail.html",
+        member=member,
+        history=history,
+        active_count=active_count,
+        total_fines_paid=f"{total_fines_paid:.2f}",
+    )
 
 
 @app.route("/members/add", methods=["GET", "POST"])
@@ -531,20 +763,56 @@ def add_member():
             )
             conn.commit()
             flash(f"Member {name} registered successfully!", "success")
-        except sqlite3.IntegrityError:
+        except INTEGRITY_ERRORS:
             flash(f"A member with email {email} is already registered.", "error")
         finally:
             conn.close()
         return redirect(url_for("members"))
 
-    return render_template("member_form.html")
+    return render_template("member_form.html", member=None)
+
+
+@app.route("/members/edit/<int:member_id>", methods=["GET", "POST"])
+def edit_member(member_id):
+    conn = get_db()
+    member = conn.execute("SELECT * FROM members WHERE id = ?", (member_id,)).fetchone()
+    if not member:
+        conn.close()
+        flash("Member not found.", "error")
+        return redirect(url_for("members"))
+
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        email = request.form.get("email", "").strip()
+        phone = request.form.get("phone", "").strip()
+
+        if not name or not email:
+            flash("Member name and email are required.", "error")
+            conn.close()
+            return redirect(url_for("edit_member", member_id=member_id))
+
+        try:
+            conn.execute(
+                "UPDATE members SET name = ?, email = ?, phone = ? WHERE id = ?",
+                (name, email, phone or None, member_id),
+            )
+            conn.commit()
+            flash(f"Member {name} updated successfully.", "success")
+        except INTEGRITY_ERRORS:
+            flash(f"Another member with email {email} already exists.", "error")
+        finally:
+            conn.close()
+        return redirect(url_for("members"))
+
+    conn.close()
+    return render_template("member_form.html", member=member)
 
 
 @app.route("/members/delete/<int:member_id>", methods=["POST"])
 def delete_member(member_id):
     conn = get_db()
     active = conn.execute(
-        "SELECT COUNT(*) c FROM issues WHERE member_id = ? AND return_date IS NULL", (member_id,)
+        "SELECT COUNT(*) AS c FROM issues WHERE member_id = ? AND return_date IS NULL", (member_id,)
     ).fetchone()["c"]
 
     if active > 0:
@@ -561,10 +829,10 @@ def delete_member(member_id):
 @app.route("/members/export")
 def export_members_csv():
     conn = get_db()
-    members = conn.execute(
+    members_rows = conn.execute(
         """
         SELECT members.id, members.name, members.email, members.phone, members.created_at,
-               COUNT(CASE WHEN issues.return_date IS NULL THEN 1 END) AS active_loans,
+               COUNT(CASE WHEN issues.return_date IS NULL AND issues.id IS NOT NULL THEN 1 END) AS active_loans,
                COUNT(issues.id) AS total_borrowed
         FROM members
         LEFT JOIN issues ON issues.member_id = members.id
@@ -577,7 +845,7 @@ def export_members_csv():
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(["ID", "Name", "Email", "Phone", "Registration Date", "Active Loans", "Total Loans"])
-    for m in members:
+    for m in members_rows:
         writer.writerow([m["id"], m["name"], m["email"], m["phone"] or "N/A", m["created_at"], m["active_loans"], m["total_borrowed"]])
 
     return Response(
@@ -610,7 +878,8 @@ def issues():
     today_str = today.isoformat()
 
     if search:
-        query += " AND (books.title LIKE ? OR members.name LIKE ? OR members.email LIKE ?)"
+        like_op = "ILIKE" if USE_POSTGRES else "LIKE"
+        query += f" AND (books.title {like_op} ? OR members.name {like_op} ? OR members.email {like_op} ?)"
         params.extend([f"%{search}%", f"%{search}%", f"%{search}%"])
 
     if status_filter == "active":
@@ -667,6 +936,18 @@ def issue_book():
             conn.close()
             return redirect(url_for("issue_book"))
 
+        active_for_member = conn.execute(
+            "SELECT COUNT(*) AS c FROM issues WHERE member_id = ? AND return_date IS NULL",
+            (member_id,),
+        ).fetchone()["c"]
+        if active_for_member >= MAX_ACTIVE_LOANS:
+            flash(
+                f"{member['name']} already has {active_for_member} active loans (max limit: {MAX_ACTIVE_LOANS}).",
+                "error",
+            )
+            conn.close()
+            return redirect(url_for("issue_book"))
+
         issue_date = datetime.today().date()
         due_date = issue_date + timedelta(days=days)
 
@@ -687,12 +968,14 @@ def issue_book():
     available_books = conn.execute("SELECT * FROM books WHERE available > 0 ORDER BY title").fetchall()
     all_members = conn.execute("SELECT * FROM members ORDER BY name").fetchall()
     selected_book_id = request.args.get("book_id", type=int)
+    selected_member_id = request.args.get("member_id", type=int)
     conn.close()
     return render_template(
         "issue_form.html",
         books=available_books,
         members=all_members,
         selected_book_id=selected_book_id,
+        selected_member_id=selected_member_id,
     )
 
 
@@ -722,11 +1005,14 @@ def return_book(issue_id):
     conn.close()
 
     if fine > 0:
-        flash(f"Book returned. Overdue by {days_overdue} days. Fine of ₹{fine:.2f} marked as collected.", "warning")
+        flash(
+            f"Book returned. Overdue by {days_overdue} days. Fine of {CURRENCY_SYMBOL}{fine:.2f} marked as collected.",
+            "warning",
+        )
     else:
         flash("Book successfully returned on time!", "success")
 
-    return redirect(url_for("issues"))
+    return redirect(request.referrer or url_for("issues"))
 
 
 @app.route("/issues/renew/<int:issue_id>", methods=["POST"])
@@ -740,7 +1026,11 @@ def renew_book(issue_id):
         conn.close()
         return redirect(url_for("issues"))
 
-    # Calculate new due date from previous due date or today
+    if (record["renewal_count"] or 0) >= MAX_RENEWALS:
+        flash(f"Renewal limit reached ({MAX_RENEWALS} renewals max per loan).", "error")
+        conn.close()
+        return redirect(request.referrer or url_for("issues"))
+
     curr_due = datetime.fromisoformat(record["due_date"]).date()
     new_due = max(curr_due, datetime.today().date()) + timedelta(days=days_to_add)
 
@@ -756,7 +1046,7 @@ def renew_book(issue_id):
     conn.close()
 
     flash(f"Loan successfully renewed! New due date is {new_due.isoformat()}.", "success")
-    return redirect(url_for("issues"))
+    return redirect(request.referrer or url_for("issues"))
 
 
 @app.route("/issues/export")
@@ -795,7 +1085,7 @@ def export_issues_csv():
         writer.writerow([
             r["id"], r["book_title"], r["isbn"] or "N/A", r["member_name"], r["member_email"],
             r["issue_date"], r["due_date"], r["return_date"] or "Pending",
-            status, f"₹{r['fine_amount']:.2f}", "Yes" if r["fine_paid"] else "No", r["renewal_count"]
+            status, f"{CURRENCY_SYMBOL}{r['fine_amount']:.2f}", "Yes" if r["fine_paid"] else "No", r["renewal_count"]
         ])
 
     return Response(

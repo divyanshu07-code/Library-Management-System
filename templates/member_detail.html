@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}{{ member.name }} — Member Profile — LibraryOS{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="cell-flex" style="gap: 1rem;">
+        <span class="avatar-circle" style="width: 48px; height: 48px; font-size: 1.2rem;">{{ member.name[0]|upper }}</span>
+        <div>
+            <h1 class="page-title">{{ member.name }}</h1>
+            <p class="page-subtitle">{{ member.email }}{% if member.phone %} &bull; {{ member.phone }}{% endif %}</p>
+        </div>
+    </div>
+    <div class="header-actions">
+        <a class="btn btn-secondary" href="{{ url_for('edit_member', member_id=member.id) }}">Edit Profile</a>
+        <a class="btn btn-primary" href="{{ url_for('issue_book', member_id=member.id) }}">+ Issue Book</a>
+    </div>
+</div>
+
+<div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
+    <div class="stat-card">
+        <div class="stat-card-top">
+            <span class="stat-label">Active Loans</span>
+        </div>
+        <div class="stat-value">{{ active_count }} / {{ max_active_loans }}</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-card-top">
+            <span class="stat-label">Total Borrowed</span>
+        </div>
+        <div class="stat-value">{{ history|length }}</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-card-top">
+            <span class="stat-label">Fines Paid</span>
+        </div>
+        <div class="stat-value">{{ currency_symbol }}{{ total_fines_paid }}</div>
+    </div>
+</div>
+
+<div class="section-card">
+    <div class="section-card-header">
+        <h3>Borrowing History</h3>
+        <a href="{{ url_for('members') }}" class="btn btn-secondary btn-sm">&larr; All Members</a>
+    </div>
+    <div class="table-responsive">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Book</th>
+                    <th>Issued</th>
+                    <th>Due Date</th>
+                    <th>Status &amp; Fines</th>
+                    <th style="text-align: right;">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in history %}
+                <tr>
+                    <td>
+                        <strong>{{ row.book_title }}</strong>
+                        <div style="font-size: 0.78rem; color: var(--text-muted);">by {{ row.book_author }}</div>
+                    </td>
+                    <td>{{ row.issue_date }}</td>
+                    <td>{{ row.due_date }}</td>
+                    <td>
+                        {% if row.return_date %}
+                            <span class="badge badge-neutral">Returned {{ row.return_date }}</span>
+                            {% if row.fine_amount > 0 %}
+                                <span class="badge badge-warning">Fine: {{ currency_symbol }}{{ "%.2f"|format(row.fine_amount) }}</span>
+                            {% endif %}
+                        {% elif row.is_overdue %}
+                            <span class="badge badge-danger">Overdue ({{ row.overdue_days }}d) &bull; {{ currency_symbol }}{{ "%.2f"|format(row.current_fine) }}</span>
+                        {% else %}
+                            <span class="badge badge-success">Active Loan</span>
+                        {% endif %}
+                    </td>
+                    <td style="text-align: right;">
+                        <div class="actions-row">
+                            {% if not row.return_date %}
+                                <form method="post" action="{{ url_for('renew_book', issue_id=row.id) }}" style="display:inline;">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="extend_days" value="7">
+                                    <button type="submit" class="btn btn-secondary btn-sm">Renew (+7d)</button>
+                                </form>
+                                <form method="post" action="{{ url_for('return_book', issue_id=row.id) }}" style="display:inline;">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit" class="btn btn-primary btn-sm">Mark Returned</button>
+                                </form>
+                            {% else %}
+                                <span style="color: var(--text-subtle); font-size: 0.82rem;">Completed</span>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="5" class="empty-note">This member has not borrowed any books yet.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

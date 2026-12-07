@@ -1,31 +1,32 @@
 {% extends "base.html" %}
-{% block title %}Add Member — LibraryOS{% endblock %}
+{% block title %}{{ "Edit" if member else "Add New" }} Member — LibraryOS{% endblock %}
 
 {% block content %}
 <div class="form-card">
     <div class="form-header">
-        <h1>Add New Member</h1>
-        <p class="page-subtitle">Register a new library patron to grant borrowing access.</p>
+        <h1>{{ "Edit Member" if member else "Add New Member" }}</h1>
+        <p class="page-subtitle">{{ "Update patron contact details." if member else "Register a new library patron to grant borrowing access." }}</p>
     </div>
 
     <form class="form" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-field">
             <label for="memberName">Full Name *</label>
-            <input type="text" id="memberName" name="name" required placeholder="e.g. John Doe">
+            <input type="text" id="memberName" name="name" required placeholder="e.g. John Doe" value="{{ member.name if member else '' }}">
         </div>
 
         <div class="form-field">
             <label for="memberEmail">Email Address *</label>
-            <input type="email" id="memberEmail" name="email" required placeholder="e.g. john.doe@example.com">
+            <input type="email" id="memberEmail" name="email" required placeholder="e.g. john.doe@example.com" value="{{ member.email if member else '' }}">
         </div>
 
         <div class="form-field">
             <label for="memberPhone">Phone Number (Optional)</label>
-            <input type="text" id="memberPhone" name="phone" placeholder="e.g. +1 555-0199">
+            <input type="text" id="memberPhone" name="phone" placeholder="e.g. +1 555-0199" value="{{ member.phone if member and member.phone else '' }}">
         </div>
 
         <div class="form-actions">
-            <button class="btn btn-primary" type="submit">Register Member</button>
+            <button class="btn btn-primary" type="submit">{{ "Save Changes" if member else "Register Member" }}</button>
             <a class="btn btn-secondary" href="{{ url_for('members') }}">Cancel</a>
         </div>
     </form>

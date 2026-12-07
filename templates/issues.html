@@ -9,6 +9,7 @@
     </div>
     <div class="header-actions">
         <form method="post" action="{{ url_for('trigger_reminders_now') }}" style="display:inline;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button class="btn btn-secondary" type="submit" title="Check and dispatch due-date email alerts">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
                 Run Reminders
@@ -89,14 +90,14 @@
                             <span class="badge badge-neutral">Returned {{ row.return_date }}</span>
                             {% if row.fine_amount > 0 %}
                                 <span class="badge badge-warning" style="margin-left: 4px;">
-                                    Fine: ₹{{ "%.2f"|format(row.fine_amount) }} (Paid)
+                                    Fine: {{ currency_symbol }}{{ "%.2f"|format(row.fine_amount) }} (Paid)
                                 </span>
                             {% endif %}
                         {% elif row.is_overdue %}
                             <span class="badge badge-danger">Overdue ({{ row.overdue_days }}d)</span>
                             {% if row.current_fine > 0 %}
                                 <span class="badge badge-danger" style="margin-left: 4px;">
-                                    Due: ₹{{ "%.2f"|format(row.current_fine) }}
+                                    Due: {{ currency_symbol }}{{ "%.2f"|format(row.current_fine) }}
                                 </span>
                             {% endif %}
                         {% else %}
@@ -107,6 +108,7 @@
                         <div class="actions-row">
                             {% if not row.return_date %}
                                 <form method="post" action="{{ url_for('renew_book', issue_id=row.id) }}" style="display:inline;">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <input type="hidden" name="extend_days" value="7">
                                     <button type="submit" class="btn btn-secondary btn-sm" title="Extend loan period by 7 days">
                                         Renew (+7d)
@@ -115,6 +117,7 @@
                                 <form method="post" action="{{ url_for('return_book', issue_id=row.id) }}"
                                       onsubmit="return confirm('Confirm return of &quot;{{ row.book_title }}&quot;?');"
                                       style="display:inline;">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <button type="submit" class="btn btn-primary btn-sm">
                                         Mark Returned
                                     </button>

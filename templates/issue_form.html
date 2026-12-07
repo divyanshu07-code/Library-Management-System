@@ -9,6 +9,7 @@
     </div>
 
     <form class="form" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-field">
             <label for="bookSelect">Select Book *</label>
             <select name="book_id" id="bookSelect" required>
@@ -29,9 +30,9 @@
         <div class="form-field">
             <label for="memberSelect">Select Member *</label>
             <select name="member_id" id="memberSelect" required>
-                <option value="" disabled selected>— Choose a registered member —</option>
+                <option value="" disabled {{ 'selected' if not selected_member_id else '' }}>— Choose a registered member —</option>
                 {% for member in members %}
-                <option value="{{ member.id }}">
+                <option value="{{ member.id }}" {{ 'selected' if selected_member_id == member.id else '' }}>
                     {{ member.name }} ({{ member.email }})
                 </option>
                 {% endfor %}
