@@ -1,20 +1,25 @@
 {% extends "base.html" %}
-{% block title %}Dashboard - Library OS{% endblock %}
+{% block title %}Dashboard — LibraryOS{% endblock %}
 
 {% block content %}
 <div class="page-header">
     <div>
-        <h1>Dashboard</h1>
-        <p style="color: var(--text-muted); font-size: 0.95rem; margin-top: 0.25rem;">
-            Real-time analytics, circulation metrics, and library inventory status
-        </p>
+        <h1 class="page-title">Dashboard</h1>
+        <p class="page-subtitle">Real-time analytics, circulation metrics, and library inventory status</p>
     </div>
-    <div class="quick-links" style="margin-bottom: 0;">
-        <a class="btn" href="{{ url_for('add_book') }}">+ Add Book</a>
-        <a class="btn btn-secondary" href="{{ url_for('issue_book') }}">📖 Issue Book</a>
+    <div class="header-actions">
+        <a class="btn btn-primary" href="{{ url_for('add_book') }}">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+            Add Book
+        </a>
+        <a class="btn btn-secondary" href="{{ url_for('issue_book') }}">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            Issue Book
+        </a>
         <form method="post" action="{{ url_for('trigger_reminders_now') }}" style="display:inline;">
-            <button class="btn btn-secondary" type="submit" title="Send due date email notifications to members">
-                📩 Run Reminder Job
+            <button class="btn btn-secondary" type="submit" title="Send due-date email notifications to members">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                Run Reminders
             </button>
         </form>
     </div>
@@ -23,71 +28,117 @@
 <!-- Key Performance Indicators -->
 <div class="stats-grid">
     <div class="stat-card">
-        <h2>{{ total_books }}</h2>
-        <p>Total Book Copies</p>
-        <span class="stat-icon">📚</span>
+        <div class="stat-card-top">
+            <span class="stat-label">Total Copies</span>
+            <span class="stat-icon-box stat-icon-brand">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg>
+            </span>
+        </div>
+        <div class="stat-value">{{ total_books }}</div>
     </div>
+
     <div class="stat-card">
-        <h2>{{ available_books }}</h2>
-        <p>Available on Shelves</p>
-        <span class="stat-icon">✅</span>
+        <div class="stat-card-top">
+            <span class="stat-label">Available</span>
+            <span class="stat-icon-box stat-icon-success">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+            </span>
+        </div>
+        <div class="stat-value">{{ available_books }}</div>
     </div>
+
     <div class="stat-card">
-        <h2>{{ total_members }}</h2>
-        <p>Registered Members</p>
-        <span class="stat-icon">👥</span>
+        <div class="stat-card-top">
+            <span class="stat-label">Members</span>
+            <span class="stat-icon-box stat-icon-accent">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </span>
+        </div>
+        <div class="stat-value">{{ total_members }}</div>
     </div>
+
     <div class="stat-card">
-        <h2>{{ active_issues }}</h2>
-        <p>Books Currently Issued</p>
-        <span class="stat-icon">🔄</span>
+        <div class="stat-card-top">
+            <span class="stat-label">Issued Now</span>
+            <span class="stat-icon-box stat-icon-brand">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+            </span>
+        </div>
+        <div class="stat-value">{{ active_issues }}</div>
     </div>
+
     <div class="stat-card">
-        <h2 style="color: {{ 'var(--danger)' if overdue_count > 0 else 'var(--text)' }};">{{ overdue_count }}</h2>
-        <p>Overdue Loans</p>
-        <span class="stat-icon">⚠️</span>
+        <div class="stat-card-top">
+            <span class="stat-label">Overdue</span>
+            <span class="stat-icon-box stat-icon-danger">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+            </span>
+        </div>
+        <div class="stat-value" style="color: {{ 'var(--danger)' if overdue_count > 0 else 'var(--text)' }};">{{ overdue_count }}</div>
     </div>
+
     <div class="stat-card">
-        <h2>₹{{ total_fines_collected }}</h2>
-        <p>Fines Collected</p>
-        <span class="stat-icon">💰</span>
+        <div class="stat-card-top">
+            <span class="stat-label">Fines Collected</span>
+            <span class="stat-icon-box stat-icon-warning">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 18V6"/></svg>
+            </span>
+        </div>
+        <div class="stat-value">₹{{ total_fines_collected }}</div>
     </div>
 </div>
 
-<!-- Charts Section -->
+<!-- Analytics Charts -->
 <div class="charts-grid">
     <div class="chart-card">
-        <h3>📊 Most Borrowed Books</h3>
+        <div class="chart-card-header">
+            <h3>Most Borrowed Books</h3>
+            <span class="badge badge-neutral">Top 5</span>
+        </div>
         {% if top_books_labels %}
-            <canvas id="topBooksChart"></canvas>
+            <div class="chart-canvas-wrap">
+                <canvas id="topBooksChart"></canvas>
+            </div>
         {% else %}
             <p class="empty-note">No issue history yet to generate charts.</p>
         {% endif %}
     </div>
 
     <div class="chart-card">
-        <h3>📈 Monthly Borrowing Trends</h3>
+        <div class="chart-card-header">
+            <h3>Monthly Borrowing Trends</h3>
+            <span class="badge badge-neutral">6 Months</span>
+        </div>
         {% if monthly_labels %}
-            <canvas id="monthlyChart"></canvas>
+            <div class="chart-canvas-wrap">
+                <canvas id="monthlyChart"></canvas>
+            </div>
         {% else %}
             <p class="empty-note">No issue records recorded yet.</p>
         {% endif %}
     </div>
 
     <div class="chart-card">
-        <h3>⏱️ Loan Status (Active Loans)</h3>
+        <div class="chart-card-header">
+            <h3>Active Loan Health</h3>
+            <span class="badge {{ 'badge-danger' if overdue_count > 0 else 'badge-success' }}">
+                {{ overdue_count }} Overdue
+            </span>
+        </div>
         {% if active_issues > 0 %}
-            <canvas id="overdueChart"></canvas>
+            <div class="chart-canvas-wrap">
+                <canvas id="overdueChart"></canvas>
+            </div>
         {% else %}
             <p class="empty-note">All issued books have been returned. No active loans!</p>
         {% endif %}
     </div>
 </div>
 
-<!-- Recent Transactions Feed -->
+<!-- Recent Circulation Activity -->
 <div class="section-card">
     <div class="section-card-header">
-        <h3>🕒 Recent Activity & Circulation</h3>
+        <h3>Recent Circulation Activity</h3>
         <a href="{{ url_for('issues') }}" class="btn btn-secondary btn-sm">View All Issues &rarr;</a>
     </div>
 
@@ -97,7 +148,7 @@
                 <tr>
                     <th>Book</th>
                     <th>Member</th>
-                    <th>Issued Date</th>
+                    <th>Issued</th>
                     <th>Due Date</th>
                     <th>Status</th>
                 </tr>
@@ -106,7 +157,12 @@
                 {% for item in recent_activity %}
                 <tr>
                     <td><strong>{{ item.book_title }}</strong></td>
-                    <td>{{ item.member_name }}</td>
+                    <td>
+                        <div class="cell-flex">
+                            <span class="avatar-circle">{{ item.member_name[0]|upper }}</span>
+                            <span>{{ item.member_name }}</span>
+                        </div>
+                    </td>
                     <td>{{ item.issue_date }}</td>
                     <td>{{ item.due_date }}</td>
                     <td>
@@ -133,7 +189,7 @@
 {% block scripts %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"></script>
 <script>
-    (function() {
+    (function () {
         const topBooksLabels = {{ top_books_labels | tojson }};
         const topBooksCounts = {{ top_books_counts | tojson }};
         const monthlyLabels = {{ monthly_labels | tojson }};
@@ -146,9 +202,8 @@
         function renderCharts() {
             const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
             const textColor = isDark ? '#94a3b8' : '#64748b';
-            const gridColor = isDark ? '#1f293d' : '#e2e8f0';
+            const gridColor = isDark ? '#1e293b' : '#f1f5f9';
 
-            // Top Books Chart
             const topCtx = document.getElementById('topBooksChart');
             if (topCtx && topBooksLabels.length) {
                 if (topChart) topChart.destroy();
@@ -159,13 +214,15 @@
                         datasets: [{
                             label: 'Times Borrowed',
                             data: topBooksCounts,
-                            backgroundColor: '#059669',
+                            backgroundColor: '#0891b2',
                             borderRadius: 6,
+                            barThickness: 20
                         }]
                     },
                     options: {
                         indexAxis: 'y',
                         responsive: true,
+                        maintainAspectRatio: false,
                         plugins: {
                             legend: { display: false },
                             tooltip: { padding: 10, cornerRadius: 8 }
@@ -178,7 +235,6 @@
                 });
             }
 
-            // Monthly Trend Chart
             const monthlyCtx = document.getElementById('monthlyChart');
             if (monthlyCtx && monthlyLabels.length) {
                 if (monthlyChart) monthlyChart.destroy();
@@ -189,8 +245,8 @@
                         datasets: [{
                             label: 'Books Issued',
                             data: monthlyCounts,
-                            borderColor: '#3b82f6',
-                            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                            borderColor: '#059669',
+                            backgroundColor: 'rgba(5, 150, 105, 0.12)',
                             fill: true,
                             tension: 0.35,
                             borderWidth: 2.5,
@@ -200,6 +256,7 @@
                     },
                     options: {
                         responsive: true,
+                        maintainAspectRatio: false,
                         plugins: {
                             legend: { display: false },
                             tooltip: { padding: 10, cornerRadius: 8 }
@@ -212,7 +269,6 @@
                 });
             }
 
-            // Overdue Doughnut Chart
             const overdueCtx = document.getElementById('overdueChart');
             if (overdueCtx && (overdueCount + onTimeCount > 0)) {
                 if (statusChart) statusChart.destroy();
@@ -229,11 +285,12 @@
                     },
                     options: {
                         responsive: true,
-                        cutout: '70%',
+                        maintainAspectRatio: false,
+                        cutout: '72%',
                         plugins: {
                             legend: {
                                 position: 'bottom',
-                                labels: { color: textColor, font: { weight: 600 } }
+                                labels: { color: textColor, padding: 16, font: { weight: '600' } }
                             }
                         }
                     }

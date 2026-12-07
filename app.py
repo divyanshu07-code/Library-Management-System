@@ -325,6 +325,7 @@ def books():
     search = request.args.get("q", "").strip()
     status_filter = request.args.get("status", "all").strip().lower()
     category_filter = request.args.get("category", "all").strip()
+    sort_by = request.args.get("sort", "title_asc").strip().lower()
 
     query = "SELECT * FROM books WHERE 1=1"
     params = []
@@ -344,7 +345,13 @@ def books():
         query += " AND category = ?"
         params.append(category_filter)
 
-    query += " ORDER BY title ASC"
+    sort_map = {
+        "title_asc": "title ASC",
+        "title_desc": "title DESC",
+        "author": "author ASC, title ASC",
+        "available": "available DESC, title ASC",
+    }
+    query += f" ORDER BY {sort_map.get(sort_by, 'title ASC')}"
     rows = conn.execute(query, params).fetchall()
 
     categories = [r["category"] for r in conn.execute("SELECT DISTINCT category FROM books ORDER BY category").fetchall()]
@@ -356,6 +363,7 @@ def books():
         search=search,
         status_filter=status_filter,
         category_filter=category_filter,
+        sort_by=sort_by,
         categories=categories,
     )
 
@@ -611,7 +619,7 @@ def issues():
         query += " AND issues.return_date IS NULL AND issues.due_date < ?"
         params.append(today_str)
     elif status_filter == "returned":
-        query += " AND issues.return_date IS NULL"
+        query += " AND issues.return_date IS NOT NULL"
 
     query += " ORDER BY issues.return_date IS NOT NULL, issues.due_date ASC"
     raw_rows = conn.execute(query, params).fetchall()
@@ -678,8 +686,14 @@ def issue_book():
 
     available_books = conn.execute("SELECT * FROM books WHERE available > 0 ORDER BY title").fetchall()
     all_members = conn.execute("SELECT * FROM members ORDER BY name").fetchall()
+    selected_book_id = request.args.get("book_id", type=int)
     conn.close()
-    return render_template("issue_form.html", books=available_books, members=all_members)
+    return render_template(
+        "issue_form.html",
+        books=available_books,
+        members=all_members,
+        selected_book_id=selected_book_id,
+    )
 
 
 @app.route("/issues/return/<int:issue_id>", methods=["POST"])

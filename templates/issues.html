@@ -1,133 +1,139 @@
 {% extends "base.html" %}
-{% block title %}Book Issues & Fines - Library OS{% endblock %}
+{% block title %}Lending &amp; Fines — LibraryOS{% endblock %}
 
 {% block content %}
 <div class="page-header">
     <div>
-        <h1>🔄 Issued Books & Fine Management</h1>
-        <p style="color: var(--text-muted); font-size: 0.95rem; margin-top: 0.25rem;">
-            Track active circulation, manage returns, compute overdue fines, and extend renewals
-        </p>
+        <h1 class="page-title">Lending &amp; Fines</h1>
+        <p class="page-subtitle">Track active circulation, manage returns, compute overdue fines, and extend renewals</p>
     </div>
-    <div class="quick-links" style="margin-bottom: 0;">
+    <div class="header-actions">
         <form method="post" action="{{ url_for('trigger_reminders_now') }}" style="display:inline;">
-            <button class="btn btn-secondary" type="submit" title="Check and dispatch due date email alerts">
-                📩 Run Reminder Job
+            <button class="btn btn-secondary" type="submit" title="Check and dispatch due-date email alerts">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                Run Reminders
             </button>
         </form>
-        <a class="btn btn-secondary" href="{{ url_for('export_issues_csv') }}">📥 Export CSV</a>
-        <a class="btn" href="{{ url_for('issue_book') }}">+ Issue Book</a>
+        <a class="btn btn-secondary" href="{{ url_for('export_issues_csv') }}">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+            Export CSV
+        </a>
+        <a class="btn btn-primary" href="{{ url_for('issue_book') }}">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+            Issue Book
+        </a>
     </div>
 </div>
 
-<!-- Search & Status Filter -->
-<form class="search-form" method="get" action="{{ url_for('issues') }}">
-    <input type="text" name="q" placeholder="Search by book title, member name, or email..." value="{{ search }}">
-    
-    <select name="status" onchange="this.form.submit()">
-        <option value="all" {{ 'selected' if status_filter == 'all' else '' }}>All Loan Records</option>
-        <option value="active" {{ 'selected' if status_filter == 'active' else '' }}>Active Loans Only</option>
-        <option value="overdue" {{ 'selected' if status_filter == 'overdue' else '' }}>Overdue Only</option>
-        <option value="returned" {{ 'selected' if status_filter == 'returned' else '' }}>Returned Loans</option>
-    </select>
+<!-- Search & Quick Status Tabs -->
+<form class="filter-panel" method="get" action="{{ url_for('issues') }}">
+    <div class="status-tabs" role="tablist">
+        <a href="{{ url_for('issues', status='all', q=search) }}" class="status-tab {{ 'active' if status_filter == 'all' else '' }}">All</a>
+        <a href="{{ url_for('issues', status='active', q=search) }}" class="status-tab {{ 'active' if status_filter == 'active' else '' }}">Active</a>
+        <a href="{{ url_for('issues', status='overdue', q=search) }}" class="status-tab {{ 'active' if status_filter == 'overdue' else '' }}">Overdue</a>
+        <a href="{{ url_for('issues', status='returned', q=search) }}" class="status-tab {{ 'active' if status_filter == 'returned' else '' }}">Returned</a>
+    </div>
 
-    <button class="btn" type="submit">Filter</button>
+    <input type="hidden" name="status" value="{{ status_filter }}">
+    <input type="text" name="q" placeholder="Search by book title, member name, or email..." value="{{ search }}">
+    <button class="btn" type="submit">Search</button>
     {% if search or status_filter != 'all' %}
-    <a href="{{ url_for('issues') }}" class="btn btn-secondary">Clear</a>
+        <a href="{{ url_for('issues') }}" class="btn btn-secondary">Clear</a>
     {% endif %}
 </form>
 
-<!-- Issues Table -->
-<div class="table-responsive">
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Book</th>
-                <th>Member</th>
-                <th>Issue Date</th>
-                <th>Due Date</th>
-                <th>Status & Fines</th>
-                <th style="text-align: right;">Circulation Actions</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for row in issues %}
-            <tr>
-                <td>
-                    <strong>{{ row.book_title }}</strong>
-                    {% if row.book_isbn %}
-                    <div style="font-size: 0.8rem; color: var(--text-muted); font-family: var(--font-mono);">
-                        ISBN: {{ row.book_isbn }}
-                    </div>
-                    {% endif %}
-                </td>
-                <td>
-                    <strong>{{ row.member_name }}</strong>
-                    <div style="font-size: 0.8rem; color: var(--text-muted);">{{ row.member_email }}</div>
-                </td>
-                <td>{{ row.issue_date }}</td>
-                <td>
-                    <strong>{{ row.due_date }}</strong>
-                    {% if row.renewal_count > 0 %}
-                    <span style="font-size: 0.75rem; color: var(--accent); display: block;">
-                        (Renewed {{ row.renewal_count }}x)
-                    </span>
-                    {% endif %}
-                </td>
-                <td>
-                    {% if row.return_date %}
-                        <span class="badge badge-neutral">Returned {{ row.return_date }}</span>
-                        {% if row.fine_amount > 0 %}
-                            <span class="badge badge-warning" style="margin-left: 4px;">
-                                Fine: ₹{{ "%.2f"|format(row.fine_amount) }} (Paid)
-                            </span>
+<div class="section-card">
+    <div class="table-responsive">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Book</th>
+                    <th>Member</th>
+                    <th>Issued</th>
+                    <th>Due Date</th>
+                    <th>Status &amp; Fines</th>
+                    <th style="text-align: right;">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in issues %}
+                <tr>
+                    <td>
+                        <strong>{{ row.book_title }}</strong>
+                        {% if row.book_isbn %}
+                        <div style="margin-top: 0.2rem;">
+                            <span class="mono-pill">{{ row.book_isbn }}</span>
+                        </div>
                         {% endif %}
-                    {% elif row.is_overdue %}
-                        <span class="badge badge-danger">
-                            ⚠️ Overdue ({{ row.overdue_days }}d)
-                        </span>
-                        {% if row.current_fine > 0 %}
-                            <span class="badge badge-danger" style="margin-top: 4px; display: inline-flex;">
-                                Due Fine: ₹{{ "%.2f"|format(row.current_fine) }}
-                            </span>
+                    </td>
+                    <td>
+                        <div class="cell-flex">
+                            <span class="avatar-circle">{{ row.member_name[0]|upper }}</span>
+                            <div>
+                                <strong>{{ row.member_name }}</strong>
+                                <div style="font-size: 0.78rem; color: var(--text-muted);">{{ row.member_email }}</div>
+                            </div>
+                        </div>
+                    </td>
+                    <td>{{ row.issue_date }}</td>
+                    <td>
+                        <strong>{{ row.due_date }}</strong>
+                        {% if row.renewal_count > 0 %}
+                        <div style="font-size: 0.75rem; color: var(--brand); font-weight: 600;">
+                            Renewed {{ row.renewal_count }}x
+                        </div>
                         {% endif %}
-                    {% else %}
-                        <span class="badge badge-success">Active Loan</span>
-                    {% endif %}
-                </td>
-                <td style="text-align: right;">
-                    <div class="actions" style="justify-content: flex-end;">
-                        {% if not row.return_date %}
-                            <!-- Renew Button -->
-                            <form method="post" action="{{ url_for('renew_book', issue_id=row.id) }}" style="display:inline;">
-                                <input type="hidden" name="extend_days" value="7">
-                                <button type="submit" class="btn btn-secondary btn-sm" title="Extend loan period by 7 days">
-                                    🔄 Renew (+7d)
-                                </button>
-                            </form>
-
-                            <!-- Return Button -->
-                            <form method="post" action="{{ url_for('return_book', issue_id=row.id) }}"
-                                  onsubmit="return confirm('Confirm return of &quot;{{ row.book_title }}&quot;?');"
-                                  style="display:inline;">
-                                <button type="submit" class="btn btn-sm">
-                                    Mark Returned
-                                </button>
-                            </form>
+                    </td>
+                    <td>
+                        {% if row.return_date %}
+                            <span class="badge badge-neutral">Returned {{ row.return_date }}</span>
+                            {% if row.fine_amount > 0 %}
+                                <span class="badge badge-warning" style="margin-left: 4px;">
+                                    Fine: ₹{{ "%.2f"|format(row.fine_amount) }} (Paid)
+                                </span>
+                            {% endif %}
+                        {% elif row.is_overdue %}
+                            <span class="badge badge-danger">Overdue ({{ row.overdue_days }}d)</span>
+                            {% if row.current_fine > 0 %}
+                                <span class="badge badge-danger" style="margin-left: 4px;">
+                                    Due: ₹{{ "%.2f"|format(row.current_fine) }}
+                                </span>
+                            {% endif %}
                         {% else %}
-                            <span style="color: var(--text-muted); font-size: 0.85rem;">Completed</span>
+                            <span class="badge badge-success">Active Loan</span>
                         {% endif %}
-                    </div>
-                </td>
-            </tr>
-            {% else %}
-            <tr>
-                <td colspan="6" class="empty-note">
-                    No circulation records found. <a href="{{ url_for('issue_book') }}">Issue a book now</a>
-                </td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
+                    </td>
+                    <td style="text-align: right;">
+                        <div class="actions-row">
+                            {% if not row.return_date %}
+                                <form method="post" action="{{ url_for('renew_book', issue_id=row.id) }}" style="display:inline;">
+                                    <input type="hidden" name="extend_days" value="7">
+                                    <button type="submit" class="btn btn-secondary btn-sm" title="Extend loan period by 7 days">
+                                        Renew (+7d)
+                                    </button>
+                                </form>
+                                <form method="post" action="{{ url_for('return_book', issue_id=row.id) }}"
+                                      onsubmit="return confirm('Confirm return of &quot;{{ row.book_title }}&quot;?');"
+                                      style="display:inline;">
+                                    <button type="submit" class="btn btn-primary btn-sm">
+                                        Mark Returned
+                                    </button>
+                                </form>
+                            {% else %}
+                                <span style="color: var(--text-subtle); font-size: 0.82rem; font-weight: 500;">Completed</span>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6" class="empty-note">
+                        No circulation records found. <a href="{{ url_for('issue_book') }}">Issue a book now</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
 </div>
 {% endblock %}

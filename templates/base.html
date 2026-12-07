@@ -3,70 +3,227 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}Library Management System{% endblock %}</title>
+    <title>{% block title %}LibraryOS — Modern Library Management{% endblock %}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📚</text></svg>">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230891b2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20'/></svg>">
+    <script>
+        (function () {
+            const saved = localStorage.getItem('theme') || 'light';
+            document.documentElement.setAttribute('data-theme', saved);
+        })();
+    </script>
 </head>
 <body>
-    <nav class="navbar">
-        <div class="nav-brand">
-            <a href="{{ url_for('index') }}">
-                <span>📚</span>
-                <span>LibraryOS</span>
-            </a>
-        </div>
-        <div class="nav-links">
-            <a href="{{ url_for('index') }}" class="{{ 'active' if request.endpoint == 'index' else '' }}">Dashboard</a>
-            <a href="{{ url_for('books') }}" class="{{ 'active' if request.endpoint in ['books', 'add_book', 'edit_book'] else '' }}">Books</a>
-            <a href="{{ url_for('members') }}" class="{{ 'active' if request.endpoint in ['members', 'add_member'] else '' }}">Members</a>
-            <a href="{{ url_for('issues') }}" class="{{ 'active' if request.endpoint in ['issues', 'issue_book'] else '' }}">Issues & Fines</a>
-            <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle dark mode">🌙 Dark</button>
-        </div>
-    </nav>
+    <div class="app-shell">
+        <!-- Mobile Sidebar Backdrop -->
+        <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 
-    <main class="container">
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                {% for category, message in messages %}
-                    <div class="flash flash-{{ category }}">
-                        <span>
-                            {% if category == 'success' %}✅{% elif category == 'error' %}⚠️{% elif category == 'warning' %}⏳{% else %}ℹ️{% endif %}
-                            {{ message }}
-                        </span>
+        <!-- Left Sidebar Navigation (Libib-inspired) -->
+        <aside class="sidebar" id="sidebar" aria-label="Main Navigation">
+            <div class="sidebar-brand">
+                <a href="{{ url_for('index') }}" class="brand-link">
+                    <span class="brand-logo" aria-hidden="true">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>
+                            <path d="M8 7h6"/>
+                            <path d="M8 11h8"/>
+                        </svg>
+                    </span>
+                    <span class="brand-name">LibraryOS</span>
+                </a>
+                <button class="sidebar-close" id="sidebarClose" type="button" aria-label="Close menu">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
+            </div>
+
+            <nav class="sidebar-nav">
+                <div class="nav-group">
+                    <div class="nav-group-label">Collection</div>
+                    <a href="{{ url_for('books') }}" class="nav-item {{ 'active' if request.endpoint in ['books', 'edit_book'] else '' }}">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg>
+                        <span>Library Catalog</span>
+                    </a>
+                    <a href="{{ url_for('add_book') }}" class="nav-item {{ 'active' if request.endpoint == 'add_book' else '' }}">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+                        <span>Add Book</span>
+                    </a>
+                </div>
+
+                <div class="nav-group">
+                    <div class="nav-group-label">Circulation</div>
+                    <a href="{{ url_for('issues') }}" class="nav-item {{ 'active' if request.endpoint == 'issues' else '' }}">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+                        <span>Lending &amp; Fines</span>
+                    </a>
+                    <a href="{{ url_for('issue_book') }}" class="nav-item {{ 'active' if request.endpoint == 'issue_book' else '' }}">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+                        <span>Issue Book</span>
+                    </a>
+                    <a href="{{ url_for('members') }}" class="nav-item {{ 'active' if request.endpoint == 'members' else '' }}">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                        <span>Members</span>
+                    </a>
+                    <a href="{{ url_for('add_member') }}" class="nav-item {{ 'active' if request.endpoint == 'add_member' else '' }}">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/></svg>
+                        <span>Add Member</span>
+                    </a>
+                </div>
+
+                <div class="nav-group">
+                    <div class="nav-group-label">Insights &amp; Tools</div>
+                    <a href="{{ url_for('index') }}" class="nav-item {{ 'active' if request.endpoint == 'index' else '' }}">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
+                        <span>Dashboard</span>
+                    </a>
+                    <a href="{{ url_for('export_books_csv') }}" class="nav-item">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+                        <span>Export Catalog</span>
+                    </a>
+                    <form method="post" action="{{ url_for('trigger_reminders_now') }}" class="nav-form">
+                        <button type="submit" class="nav-item nav-item-btn" title="Send due-date email reminders">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                            <span>Send Reminders</span>
+                        </button>
+                    </form>
+                </div>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="sidebar-tech-pill">Flask &bull; SQLite &bull; OpenLibrary</div>
+            </div>
+        </aside>
+
+        <!-- Main Workspace Column -->
+        <div class="main-wrapper">
+            <!-- Top Search & Utility Bar -->
+            <header class="topbar">
+                <div class="topbar-left">
+                    <button class="menu-toggle" id="menuToggle" type="button" aria-label="Open navigation menu">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
+                    </button>
+
+                    <form class="global-search" action="{{ url_for('books') }}" method="get">
+                        <svg class="global-search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                        <input
+                            type="text"
+                            name="q"
+                            id="globalSearchInput"
+                            placeholder="Start searching books, authors, ISBN..."
+                            value="{{ search if request.endpoint == 'books' and search else '' }}"
+                            autocomplete="off"
+                        >
+                        <kbd class="search-kbd">/</kbd>
+                    </form>
+                </div>
+
+                <div class="topbar-right">
+                    <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle dark mode">
+                        <span id="themeIcon"></span>
+                        <span id="themeLabel">Dark</span>
+                    </button>
+                    <div class="workspace-pill">
+                        <span class="workspace-avatar">L</span>
+                        <span class="workspace-name">Admin Library</span>
                     </div>
-                {% endfor %}
-            {% endif %}
-        {% endwith %}
+                </div>
+            </header>
 
-        {% block content %}{% endblock %}
-    </main>
+            <!-- Page Content -->
+            <main class="content-area">
+                {% with messages = get_flashed_messages(with_categories=true) %}
+                    {% if messages %}
+                        <div class="toast-stack" id="toastStack">
+                            {% for category, message in messages %}
+                                <div class="flash flash-{{ category }}" role="alert">
+                                    <span class="flash-content">
+                                        {% if category == 'success' %}
+                                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                                        {% elif category == 'error' %}
+                                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+                                        {% elif category == 'warning' %}
+                                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+                                        {% else %}
+                                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                                        {% endif %}
+                                        <span>{{ message }}</span>
+                                    </span>
+                                    <button type="button" class="flash-close" onclick="this.parentElement.remove()" aria-label="Dismiss">&times;</button>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+                {% endwith %}
 
-    <footer class="footer">
-        <p>
-            <strong>Library Management System</strong> &bull; Built with Flask &bull; SQLite3 &bull; Chart.js &bull; OpenLibrary API
-        </p>
-    </footer>
+                {% block content %}{% endblock %}
+            </main>
+        </div>
+    </div>
 
     <script>
         (function () {
             const root = document.documentElement;
             const toggleBtn = document.getElementById('themeToggle');
+            const themeIcon = document.getElementById('themeIcon');
+            const themeLabel = document.getElementById('themeLabel');
+
+            const sunSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>';
+            const moonSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
 
             function applyTheme(theme) {
                 root.setAttribute('data-theme', theme);
-                toggleBtn.textContent = theme === 'dark' ? '☀️ Light' : '🌙 Dark';
+                if (themeIcon && themeLabel) {
+                    themeIcon.innerHTML = theme === 'dark' ? sunSvg : moonSvg;
+                    themeLabel.textContent = theme === 'dark' ? 'Light' : 'Dark';
+                }
             }
 
-            const saved = localStorage.getItem('theme') || 'light';
-            applyTheme(saved);
+            applyTheme(localStorage.getItem('theme') || 'light');
 
-            toggleBtn.addEventListener('click', function () {
-                const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-                localStorage.setItem('theme', next);
-                applyTheme(next);
-                // Dispatch event so charts can update colors dynamically
-                window.dispatchEvent(new Event('themechange'));
+            if (toggleBtn) {
+                toggleBtn.addEventListener('click', function () {
+                    const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+                    localStorage.setItem('theme', next);
+                    applyTheme(next);
+                    window.dispatchEvent(new Event('themechange'));
+                });
+            }
+
+            // Mobile sidebar toggle
+            const sidebar = document.getElementById('sidebar');
+            const backdrop = document.getElementById('sidebarBackdrop');
+            const menuToggle = document.getElementById('menuToggle');
+            const sidebarClose = document.getElementById('sidebarClose');
+
+            function openSidebar() {
+                sidebar.classList.add('open');
+                backdrop.classList.add('open');
+            }
+            function closeSidebar() {
+                sidebar.classList.remove('open');
+                backdrop.classList.remove('open');
+            }
+
+            if (menuToggle) menuToggle.addEventListener('click', openSidebar);
+            if (sidebarClose) sidebarClose.addEventListener('click', closeSidebar);
+            if (backdrop) backdrop.addEventListener('click', closeSidebar);
+
+            // '/' shortcut to focus global search
+            const searchInput = document.getElementById('globalSearchInput');
+            document.addEventListener('keydown', function (e) {
+                if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA' && document.activeElement.tagName !== 'SELECT') {
+                    e.preventDefault();
+                    if (searchInput) searchInput.focus();
+                }
             });
+
+            // Auto-dismiss flash toasts after 5 seconds
+            setTimeout(function () {
+                document.querySelectorAll('.flash').forEach(function (el) {
+                    el.style.opacity = '0';
+                    el.style.transform = 'translateY(-6px)';
+                    setTimeout(function () { el.remove(); }, 250);
+                });
+            }, 5000);
         })();
     </script>
     {% block scripts %}{% endblock %}

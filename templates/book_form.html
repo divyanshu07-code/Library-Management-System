@@ -1,53 +1,50 @@
 {% extends "base.html" %}
-{% block title %}{{ "Edit" if book else "Add New" }} Book - Library OS{% endblock %}
+{% block title %}{{ "Edit" if book else "Add New" }} Book — LibraryOS{% endblock %}
 
 {% block content %}
 <div class="form-card">
-    <div style="margin-bottom: 1.5rem;">
-        <h1>{{ "✏️ Edit" if book else "📖 Add New" }} Book</h1>
-        <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: 0.25rem;">
-            Enter book catalog details or use ISBN scanner to autofill metadata.
-        </p>
+    <div class="form-header">
+        <h1>{{ "Edit Book" if book else "Add New Book" }}</h1>
+        <p class="page-subtitle">Enter catalog details or use the ISBN lookup / barcode scanner to autofill metadata.</p>
     </div>
 
     <form class="form" id="bookForm" method="post">
-        <!-- ISBN and Scanner Section -->
-        <label>
-            ISBN (10 or 13 digits)
+        <div class="form-field">
+            <label for="isbnInput">ISBN (10 or 13 digits)</label>
             <div class="scan-row">
                 <input type="text" name="isbn" id="isbnInput" placeholder="e.g. 9780141439518" value="{{ book.isbn if book else '' }}">
                 <button type="button" class="btn btn-secondary" id="lookupBtn" title="Fetch metadata via OpenLibrary">
-                    🔍 Lookup
+                    Lookup ISBN
                 </button>
                 {% if not book %}
                 <button type="button" class="btn btn-secondary" id="scanBtn">
-                    📷 Scan Barcode
+                    Scan Barcode
                 </button>
                 {% endif %}
             </div>
-        </label>
-
-        {% if not book %}
-        <div id="scannerBox" style="display:none;"></div>
-        <p id="scanStatus" class="empty-note" style="padding: 0.25rem 0;"></p>
-        {% endif %}
-
-        <div id="coverPreviewBox" style="display:none; text-align: center; margin: 0.5rem 0;">
-            <img id="coverPreviewImg" src="" alt="Book Cover" style="max-height: 140px; border-radius: 6px; box-shadow: var(--shadow-sm);">
         </div>
 
-        <label>
-            Book Title *
+        {% if not book %}
+        <div id="scannerBox" style="display:none; border-radius: var(--radius-md); overflow: hidden;"></div>
+        <p id="scanStatus" style="font-size: 0.84rem; color: var(--text-muted);"></p>
+        {% endif %}
+
+        <div id="coverPreviewBox" style="display:none; text-align: center; padding: 0.5rem 0;">
+            <img id="coverPreviewImg" src="" alt="Book Cover" style="max-height: 150px; border-radius: 6px; box-shadow: var(--shadow-book);">
+        </div>
+
+        <div class="form-field">
+            <label for="titleInput">Book Title *</label>
             <input type="text" name="title" id="titleInput" required placeholder="e.g. 1984" value="{{ book.title if book else '' }}">
-        </label>
+        </div>
 
-        <label>
-            Author *
+        <div class="form-field">
+            <label for="authorInput">Author *</label>
             <input type="text" name="author" id="authorInput" required placeholder="e.g. George Orwell" value="{{ book.author if book else '' }}">
-        </label>
+        </div>
 
-        <label>
-            Category / Genre
+        <div class="form-field">
+            <label for="categoryInput">Category / Genre</label>
             <input type="text" name="category" id="categoryInput" list="categorySuggestions" placeholder="e.g. Science, Fiction, Classic..." value="{{ book.category if book else 'General' }}">
             <datalist id="categorySuggestions">
                 <option value="Fiction">
@@ -61,15 +58,15 @@
                 <option value="Philosophy">
                 <option value="Self-Help">
             </datalist>
-        </label>
+        </div>
 
-        <label>
-            Total Copies (Quantity) *
-            <input type="number" name="quantity" min="1" required value="{{ book.quantity if book else 1 }}">
-        </label>
+        <div class="form-field">
+            <label for="quantityInput">Total Copies (Quantity) *</label>
+            <input type="number" name="quantity" id="quantityInput" min="1" required value="{{ book.quantity if book else 1 }}">
+        </div>
 
         <div class="form-actions">
-            <button class="btn" type="submit">Save Book</button>
+            <button class="btn btn-primary" type="submit">Save Book</button>
             <a class="btn btn-secondary" href="{{ url_for('books') }}">Cancel</a>
         </div>
     </form>
@@ -79,7 +76,7 @@
 {% block scripts %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 <script>
-    (function() {
+    (function () {
         const scanBtn = document.getElementById('scanBtn');
         const lookupBtn = document.getElementById('lookupBtn');
         const scannerBox = document.getElementById('scannerBox');
@@ -113,7 +110,7 @@
                         }
                         if (scanStatus) scanStatus.textContent = 'Found: ' + data.title + ' by ' + data.author;
                     } else {
-                        if (scanStatus) scanStatus.textContent = 'No online metadata found for this ISBN. You can enter details manually.';
+                        if (scanStatus) scanStatus.textContent = 'No online metadata found for this ISBN. Enter details manually.';
                     }
                 })
                 .catch(() => {
@@ -122,9 +119,7 @@
         }
 
         if (lookupBtn) {
-            lookupBtn.addEventListener('click', function() {
-                lookupIsbn(isbnInput.value);
-            });
+            lookupBtn.addEventListener('click', () => lookupIsbn(isbnInput.value));
         }
 
         if (scanBtn) {
@@ -135,7 +130,7 @@
                 }
                 scannerBox.style.display = 'block';
                 scanStatus.textContent = 'Requesting camera permissions...';
-                scanBtn.textContent = '✖ Stop Camera';
+                scanBtn.textContent = 'Stop Camera';
                 scanning = true;
 
                 scanner = new Html5Qrcode('scannerBox');
@@ -148,7 +143,7 @@
                         lookupIsbn(decodedText);
                         stopScanner();
                     },
-                    function onScanFailure() { /* ignore continuous stream */ }
+                    function onScanFailure() {}
                 ).catch(function (err) {
                     scanStatus.textContent = 'Camera error: ' + err + ' (Camera requires localhost or HTTPS).';
                     stopScanner();
@@ -159,11 +154,11 @@
                 if (scanner && scanning) {
                     scanner.stop().then(() => {
                         scannerBox.style.display = 'none';
-                        scanBtn.textContent = '📷 Scan Barcode';
+                        scanBtn.textContent = 'Scan Barcode';
                         scanning = false;
                     }).catch(() => {
                         scannerBox.style.display = 'none';
-                        scanBtn.textContent = '📷 Scan Barcode';
+                        scanBtn.textContent = 'Scan Barcode';
                         scanning = false;
                     });
                 }

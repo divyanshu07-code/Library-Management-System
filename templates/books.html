@@ -1,102 +1,477 @@
 {% extends "base.html" %}
-{% block title %}Books Catalog - Library OS{% endblock %}
+{% block title %}Library Catalog — LibraryOS{% endblock %}
 
 {% block content %}
-<div class="page-header">
-    <div>
-        <h1>📚 Book Catalog</h1>
-        <p style="color: var(--text-muted); font-size: 0.95rem; margin-top: 0.25rem;">
-            Manage collection inventory, stock availability, and catalog metadata
-        </p>
+<!-- Libib-Style Collection Toolbar -->
+<div class="catalog-toolbar">
+    <div class="collection-pill">
+        <h1>My Books</h1>
+        <span class="collection-count" id="visibleCount">{{ books|length }}</span>
     </div>
-    <div class="quick-links" style="margin-bottom: 0;">
-        <a class="btn btn-secondary" href="{{ url_for('export_books_csv') }}">📥 Export CSV</a>
-        <a class="btn" href="{{ url_for('add_book') }}">+ Add New Book</a>
+
+    <div class="toolbar-controls">
+        <!-- View Mode Switcher -->
+        <div class="view-switcher" role="group" aria-label="View mode">
+            <button type="button" class="view-btn active" id="viewGridBtn" data-view="grid">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+                Cover
+            </button>
+            <button type="button" class="view-btn" id="viewTableBtn" data-view="table">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg>
+                List
+            </button>
+        </div>
+
+        <!-- Sort Select -->
+        <form method="get" action="{{ url_for('books') }}" style="display:inline-flex; gap:0.5rem;">
+            <input type="hidden" name="q" value="{{ search }}">
+            <input type="hidden" name="category" value="{{ category_filter }}">
+            <input type="hidden" name="status" value="{{ status_filter }}">
+            <select name="sort" class="control-select" onchange="this.form.submit()" aria-label="Sort books">
+                <option value="title_asc" {{ 'selected' if sort_by == 'title_asc' else '' }}>Title (A–Z)</option>
+                <option value="title_desc" {{ 'selected' if sort_by == 'title_desc' else '' }}>Title (Z–A)</option>
+                <option value="author" {{ 'selected' if sort_by == 'author' else '' }}>Author (A–Z)</option>
+                <option value="available" {{ 'selected' if sort_by == 'available' else '' }}>Most Available</option>
+            </select>
+        </form>
+
+        <button type="button" class="btn" id="toggleFiltersBtn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+            Filters
+        </button>
+
+        <a class="btn btn-primary" href="{{ url_for('add_book') }}">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+            Add Book
+        </a>
     </div>
 </div>
 
-<!-- Search and Filter Controls -->
-<form class="search-form" method="get" action="{{ url_for('books') }}">
-    <input type="text" name="q" placeholder="Search by title, author, ISBN, or genre..." value="{{ search }}">
-    
-    <select name="category" onchange="this.form.submit()">
+<!-- Collapsible Search & Filter Panel -->
+<form class="filter-panel" id="filterPanel" method="get" action="{{ url_for('books') }}" style="{{ '' if (search or category_filter != 'all' or status_filter != 'all') else 'display: none;' }}">
+    <input type="hidden" name="sort" value="{{ sort_by }}">
+    <input type="text" name="q" placeholder="Filter by title, author, ISBN, or genre..." value="{{ search }}">
+
+    <select name="category" class="control-select" onchange="this.form.submit()">
         <option value="all" {{ 'selected' if category_filter == 'all' else '' }}>All Categories</option>
         {% for cat in categories %}
         <option value="{{ cat }}" {{ 'selected' if category_filter == cat else '' }}>{{ cat }}</option>
         {% endfor %}
     </select>
 
-    <select name="status" onchange="this.form.submit()">
+    <select name="status" class="control-select" onchange="this.form.submit()">
         <option value="all" {{ 'selected' if status_filter == 'all' else '' }}>All Availability</option>
         <option value="available" {{ 'selected' if status_filter == 'available' else '' }}>Available Only (&gt;0)</option>
         <option value="borrowed" {{ 'selected' if status_filter == 'borrowed' else '' }}>Currently Borrowed</option>
         <option value="outofstock" {{ 'selected' if status_filter == 'outofstock' else '' }}>Out of Stock (0)</option>
     </select>
 
-    <button class="btn" type="submit">Filter</button>
+    <button class="btn" type="submit">Apply</button>
     {% if search or category_filter != 'all' or status_filter != 'all' %}
-    <a href="{{ url_for('books') }}" class="btn btn-secondary">Clear</a>
+        <a href="{{ url_for('books') }}" class="btn btn-secondary">Clear</a>
     {% endif %}
+    <a href="{{ url_for('export_books_csv') }}" class="btn btn-secondary">Export CSV</a>
 </form>
 
-<!-- Books Data Table -->
-<div class="table-responsive">
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Title & Author</th>
-                <th>ISBN</th>
-                <th>Category</th>
-                <th>Stock Availability</th>
-                <th>Status</th>
-                <th style="text-align: right;">Actions</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for book in books %}
-            <tr>
-                <td>
-                    <strong>{{ book.title }}</strong>
-                    <div style="font-size: 0.825rem; color: var(--text-muted);">by {{ book.author }}</div>
-                </td>
-                <td>
-                    <code style="font-family: var(--font-mono); font-size: 0.825rem; background: var(--surface-hover); padding: 2px 6px; border-radius: 4px;">
-                        {{ book.isbn or "—" }}
-                    </code>
-                </td>
-                <td>
-                    <span class="badge badge-neutral">{{ book.category }}</span>
-                </td>
-                <td>
-                    <strong>{{ book.available }}</strong> / {{ book.quantity }} copies
-                </td>
-                <td>
-                    {% if book.available == 0 %}
-                        <span class="badge badge-danger">Out of Stock</span>
-                    {% elif book.available < book.quantity %}
-                        <span class="badge badge-warning">Partially Issued</span>
-                    {% else %}
-                        <span class="badge badge-success">Available</span>
-                    {% endif %}
-                </td>
-                <td style="text-align: right;">
-                    <div class="actions" style="justify-content: flex-end;">
-                        <a href="{{ url_for('edit_book', book_id=book.id) }}" class="link-btn link-btn-primary">Edit</a>
-                        <form method="post" action="{{ url_for('delete_book', book_id=book.id) }}"
-                              onsubmit="return confirm('Are you sure you want to delete &quot;{{ book.title }}&quot;?');" style="display:inline;">
-                            <button type="submit" class="link-btn">Delete</button>
-                        </form>
-                    </div>
-                </td>
-            </tr>
-            {% else %}
-            <tr>
-                <td colspan="6" class="empty-note">
-                    No books matched your criteria. <a href="{{ url_for('books') }}">Reset search filters</a>
-                </td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
+<!-- A-Z Quick Index Bar (Libib-inspired) -->
+<div class="az-bar" id="azBar" aria-label="Alphabetical quick filter">
+    {% for ch in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' %}
+        <button type="button" class="az-btn" data-letter="{{ ch }}">{{ ch }}</button>
+    {% endfor %}
+    <button type="button" class="az-btn" data-letter="#">#</button>
+    <button type="button" class="az-btn active" data-letter="ALL">ALL</button>
 </div>
+
+{% if books %}
+    <!-- Cover Grid View -->
+    <div id="gridViewContainer"></div>
+
+    <!-- Table List View -->
+    <div id="tableViewContainer" class="section-card" style="display: none;">
+        <div class="table-responsive">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Book</th>
+                        <th>ISBN</th>
+                        <th>Category</th>
+                        <th>Stock</th>
+                        <th>Status</th>
+                        <th style="text-align: right;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for book in books %}
+                    <tr data-title="{{ book.title }}" data-book-id="{{ book.id }}">
+                        <td>
+                            <div class="cell-flex">
+                                {% if book.isbn %}
+                                    <img
+                                        src="https://covers.openlibrary.org/b/isbn/{{ book.isbn }}-S.jpg?default=false"
+                                        alt=""
+                                        class="mini-cover"
+                                        loading="lazy"
+                                        onerror="this.style.display='none'"
+                                    >
+                                {% endif %}
+                                <div>
+                                    <strong>{{ book.title }}</strong>
+                                    <div style="font-size: 0.8rem; color: var(--text-muted);">by {{ book.author }}</div>
+                                </div>
+                            </div>
+                        </td>
+                        <td><span class="mono-pill">{{ book.isbn or "—" }}</span></td>
+                        <td><span class="badge badge-neutral">{{ book.category }}</span></td>
+                        <td><strong>{{ book.available }}</strong> / {{ book.quantity }}</td>
+                        <td>
+                            {% if book.available == 0 %}
+                                <span class="badge badge-danger">Out of Stock</span>
+                            {% elif book.available < book.quantity %}
+                                <span class="badge badge-warning">Partially Issued</span>
+                            {% else %}
+                                <span class="badge badge-success">Available</span>
+                            {% endif %}
+                        </td>
+                        <td style="text-align: right;">
+                            <div class="actions-row">
+                                {% if book.available > 0 %}
+                                    <a href="{{ url_for('issue_book', book_id=book.id) }}" class="btn btn-primary btn-sm">Issue</a>
+                                {% endif %}
+                                <a href="{{ url_for('edit_book', book_id=book.id) }}" class="btn btn-secondary btn-sm">Edit</a>
+                                <form method="post" action="{{ url_for('delete_book', book_id=book.id) }}"
+                                      onsubmit="return confirm('Delete &quot;{{ book.title }}&quot;?');" style="display:inline;">
+                                    <button type="submit" class="btn btn-danger-outline btn-sm">Delete</button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+{% else %}
+    <div class="section-card">
+        <div class="empty-note">
+            <p style="font-size: 1.05rem; font-weight: 600; color: var(--text); margin-bottom: 0.4rem;">No books matched your criteria</p>
+            <p style="margin-bottom: 1rem;">Try clearing your search filters or add a new book to your library.</p>
+            <a href="{{ url_for('books') }}" class="btn btn-secondary">Reset Filters</a>
+            <a href="{{ url_for('add_book') }}" class="btn btn-primary">+ Add Book</a>
+        </div>
+    </div>
+{% endif %}
+
+<!-- Book Quick-View Modal -->
+<div class="modal-backdrop" id="bookModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-card">
+        <div class="modal-body">
+            <div class="modal-cover" id="modalCover"></div>
+            <div class="modal-info">
+                <span class="badge badge-brand" id="modalCategory" style="margin-bottom: 0.5rem;"></span>
+                <h2 id="modalTitle"></h2>
+                <p class="modal-author" id="modalAuthor"></p>
+
+                <div class="modal-meta-grid">
+                    <div>
+                        <div class="modal-meta-label">ISBN</div>
+                        <div class="modal-meta-val" id="modalIsbn">—</div>
+                    </div>
+                    <div>
+                        <div class="modal-meta-label">Availability</div>
+                        <div class="modal-meta-val" id="modalStock"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary btn-sm" id="modalCloseBtn">Close</button>
+            <div class="actions-row">
+                <a href="#" class="btn btn-primary btn-sm" id="modalIssueLink">Issue Book</a>
+                <a href="#" class="btn btn-secondary btn-sm" id="modalEditLink">Edit</a>
+                <form method="post" action="#" id="modalDeleteForm" onsubmit="return confirm('Delete this book from catalog?');" style="display:inline;">
+                    <button type="submit" class="btn btn-danger-outline btn-sm">Delete</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    (function () {
+        const rawBooks = [
+            {% for book in books %}
+            {
+                id: {{ book.id }},
+                title: {{ book.title | tojson }},
+                author: {{ book.author | tojson }},
+                isbn: {{ (book.isbn or '') | tojson }},
+                category: {{ book.category | tojson }},
+                quantity: {{ book.quantity }},
+                available: {{ book.available }},
+                editUrl: {{ url_for('edit_book', book_id=book.id) | tojson }},
+                deleteUrl: {{ url_for('delete_book', book_id=book.id) | tojson }},
+                issueUrl: {{ url_for('issue_book', book_id=book.id) | tojson }}
+            }{{ ',' if not loop.last else '' }}
+            {% endfor %}
+        ];
+
+        const palettes = [
+            ['#0f766e', '#0e7490'],
+            ['#1d4ed8', '#4338ca'],
+            ['#7c3aed', '#9333ea'],
+            ['#be123c', '#e11d48'],
+            ['#b45309', '#d97706'],
+            ['#047857', '#059669'],
+            ['#334155', '#1e293b']
+        ];
+
+        function hashPalette(str) {
+            let h = 0;
+            for (let i = 0; i < str.length; i++) h = ((h << 5) - h) + str.charCodeAt(i);
+            return palettes[Math.abs(h) % palettes.length];
+        }
+
+        function getGroupLetter(title) {
+            const first = (title || '').trim().charAt(0).toUpperCase();
+            return /^[A-Z]$/.test(first) ? first : '#';
+        }
+
+        function createFallbackCover(book) {
+            const [c1, c2] = hashPalette(book.title + book.category);
+            const div = document.createElement('div');
+            div.className = 'book-cover-fallback';
+            div.style.setProperty('--cover-c1', c1);
+            div.style.setProperty('--cover-c2', c2);
+            div.innerHTML =
+                '<span class="fallback-category"></span>' +
+                '<span class="fallback-title"></span>' +
+                '<span class="fallback-author"></span>';
+            div.querySelector('.fallback-category').textContent = book.category;
+            div.querySelector('.fallback-title').textContent = book.title;
+            div.querySelector('.fallback-author').textContent = book.author;
+            return div;
+        }
+
+        const gridContainer = document.getElementById('gridViewContainer');
+        const tableContainer = document.getElementById('tableViewContainer');
+        const visibleCountEl = document.getElementById('visibleCount');
+        const azBar = document.getElementById('azBar');
+        let activeLetter = 'ALL';
+
+        // Enable only letters that exist in current book list
+        const availableLetters = new Set(rawBooks.map(b => getGroupLetter(b.title)));
+        if (azBar) {
+            azBar.querySelectorAll('.az-btn').forEach(btn => {
+                const l = btn.getAttribute('data-letter');
+                if (l !== 'ALL' && !availableLetters.has(l)) {
+                    btn.disabled = true;
+                }
+            });
+        }
+
+        function renderGrid() {
+            if (!gridContainer) return;
+            gridContainer.innerHTML = '';
+
+            const filtered = activeLetter === 'ALL'
+                ? rawBooks
+                : rawBooks.filter(b => getGroupLetter(b.title) === activeLetter);
+
+            if (visibleCountEl) visibleCountEl.textContent = filtered.length;
+
+            // Group alphabetically
+            const groups = {};
+            filtered.forEach(book => {
+                const letter = getGroupLetter(book.title);
+                if (!groups[letter]) groups[letter] = [];
+                groups[letter].push(book);
+            });
+
+            Object.keys(groups).forEach(letter => {
+                const section = document.createElement('section');
+                section.className = 'letter-section';
+
+                const heading = document.createElement('div');
+                heading.className = 'letter-heading';
+                heading.innerHTML = `<strong>${letter}</strong><span>${groups[letter].length} ${groups[letter].length === 1 ? 'title' : 'titles'}</span>`;
+                section.appendChild(heading);
+
+                const grid = document.createElement('div');
+                grid.className = 'book-grid';
+
+                groups[letter].forEach(book => {
+                    const card = document.createElement('article');
+                    card.className = 'book-card';
+                    card.tabIndex = 0;
+
+                    const coverWrap = document.createElement('div');
+                    coverWrap.className = 'book-cover-wrap';
+
+                    const fallback = createFallbackCover(book);
+                    coverWrap.appendChild(fallback);
+
+                    if (book.isbn) {
+                        const img = document.createElement('img');
+                        img.className = 'book-cover-img';
+                        img.alt = book.title;
+                        img.loading = 'lazy';
+                        img.src = `https://covers.openlibrary.org/b/isbn/${encodeURIComponent(book.isbn)}-M.jpg?default=false`;
+                        img.style.position = 'absolute';
+                        img.style.inset = '0';
+                        img.onload = function () { fallback.style.display = 'none'; };
+                        img.onerror = function () { img.remove(); };
+                        coverWrap.appendChild(img);
+                    }
+
+                    const dotClass = book.available === 0 ? 'dot-out' : (book.available < book.quantity ? 'dot-partial' : 'dot-available');
+                    const dot = document.createElement('span');
+                    dot.className = `cover-status-dot ${dotClass}`;
+                    dot.title = `${book.available} of ${book.quantity} available`;
+                    coverWrap.appendChild(dot);
+
+                    const stockPill = document.createElement('span');
+                    stockPill.className = 'cover-stock-pill';
+                    stockPill.textContent = `${book.available}/${book.quantity}`;
+                    coverWrap.appendChild(stockPill);
+
+                    const overlay = document.createElement('div');
+                    overlay.className = 'book-cover-overlay';
+                    overlay.innerHTML = `<span class="btn btn-sm" style="pointer-events:none;">Quick View</span>`;
+                    coverWrap.appendChild(overlay);
+
+                    const meta = document.createElement('div');
+                    meta.className = 'book-meta';
+                    meta.innerHTML = '<div class="book-title"></div><div class="book-author"></div>';
+                    meta.querySelector('.book-title').textContent = book.title;
+                    meta.querySelector('.book-author').textContent = book.author;
+
+                    card.appendChild(coverWrap);
+                    card.appendChild(meta);
+
+                    card.addEventListener('click', () => openModal(book));
+                    card.addEventListener('keydown', e => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            openModal(book);
+                        }
+                    });
+
+                    grid.appendChild(card);
+                });
+
+                section.appendChild(grid);
+                gridContainer.appendChild(section);
+            });
+
+            // Also filter table rows if in table view
+            if (tableContainer) {
+                tableContainer.querySelectorAll('tbody tr').forEach(tr => {
+                    const title = tr.getAttribute('data-title') || '';
+                    const match = activeLetter === 'ALL' || getGroupLetter(title) === activeLetter;
+                    tr.style.display = match ? '' : 'none';
+                });
+            }
+        }
+
+        // A-Z Bar Clicks
+        if (azBar) {
+            azBar.addEventListener('click', function (e) {
+                const btn = e.target.closest('.az-btn');
+                if (!btn || btn.disabled) return;
+                azBar.querySelectorAll('.az-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                activeLetter = btn.getAttribute('data-letter');
+                renderGrid();
+            });
+        }
+
+        // View Switcher (Grid vs Table)
+        const viewGridBtn = document.getElementById('viewGridBtn');
+        const viewTableBtn = document.getElementById('viewTableBtn');
+
+        function setView(mode) {
+            if (!gridContainer || !tableContainer) return;
+            localStorage.setItem('catalogView', mode);
+            if (mode === 'table') {
+                gridContainer.style.display = 'none';
+                tableContainer.style.display = 'block';
+                viewTableBtn.classList.add('active');
+                viewGridBtn.classList.remove('active');
+            } else {
+                gridContainer.style.display = 'block';
+                tableContainer.style.display = 'none';
+                viewGridBtn.classList.add('active');
+                viewTableBtn.classList.remove('active');
+            }
+        }
+
+        if (viewGridBtn && viewTableBtn) {
+            viewGridBtn.addEventListener('click', () => setView('grid'));
+            viewTableBtn.addEventListener('click', () => setView('table'));
+            setView(localStorage.getItem('catalogView') || 'grid');
+        }
+
+        // Filters Toggle
+        const toggleFiltersBtn = document.getElementById('toggleFiltersBtn');
+        const filterPanel = document.getElementById('filterPanel');
+        if (toggleFiltersBtn && filterPanel) {
+            toggleFiltersBtn.addEventListener('click', function () {
+                const hidden = filterPanel.style.display === 'none';
+                filterPanel.style.display = hidden ? 'flex' : 'none';
+            });
+        }
+
+        // Quick-View Modal
+        const modal = document.getElementById('bookModal');
+        const modalCloseBtn = document.getElementById('modalCloseBtn');
+        function openModal(book) {
+            const coverBox = document.getElementById('modalCover');
+            coverBox.innerHTML = '';
+            const fb = createFallbackCover(book);
+            coverBox.appendChild(fb);
+            if (book.isbn) {
+                const img = document.createElement('img');
+                img.src = `https://covers.openlibrary.org/b/isbn/${encodeURIComponent(book.isbn)}-L.jpg?default=false`;
+                img.alt = book.title;
+                img.className = 'book-cover-img';
+                img.onload = () => { fb.style.display = 'none'; };
+                img.onerror = () => { img.remove(); };
+                coverBox.appendChild(img);
+            }
+            document.getElementById('modalCategory').textContent = book.category;
+            document.getElementById('modalTitle').textContent = book.title;
+            document.getElementById('modalAuthor').textContent = 'by ' + book.author;
+            document.getElementById('modalIsbn').textContent = book.isbn || 'N/A';
+            document.getElementById('modalStock').textContent = `${book.available} / ${book.quantity} copies`;
+
+            const issueLink = document.getElementById('modalIssueLink');
+            if (book.available > 0) {
+                issueLink.href = book.issueUrl;
+                issueLink.style.display = 'inline-flex';
+            } else {
+                issueLink.style.display = 'none';
+            }
+            document.getElementById('modalEditLink').href = book.editUrl;
+            document.getElementById('modalDeleteForm').action = book.deleteUrl;
+            modal.classList.add('open');
+        }
+
+        function closeModal() {
+            if (modal) modal.classList.remove('open');
+        }
+        if (modalCloseBtn) modalCloseBtn.addEventListener('click', closeModal);
+        if (modal) {
+            modal.addEventListener('click', function (e) {
+                if (e.target === modal) closeModal();
+            });
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape') closeModal();
+            });
+        }
+
+        renderGrid();
+    })();
+</script>
 {% endblock %}
