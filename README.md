@@ -40,14 +40,16 @@ If you find this project useful, please consider giving it a ⭐ on [GitHub](htt
 - Category tagging and filtering, including real-time shelf availability.
 
 ### Patron Management
-- Patron registration with unique email validation.
+- Patron registration and profile editing with unique email validation.
+- Dedicated member profile page (`/members/<id>`) with full borrowing history, active loan count, and fines paid.
 - Per-patron counters for active loans and lifetime borrowing.
 - Referential safeguard: patrons with unreturned books cannot be deleted.
 
 ### Circulation and Fines
-- Issue available books with selectable loan periods (7, 14, or 30 days).
+- Issue available books with selectable loan periods (7, 14, or 30 days) and preselected book/member shortcuts.
+- Configurable per-member active loan limit (`MAX_ACTIVE_LOANS`) and max renewals (`MAX_RENEWALS`).
 - One-click renewal, extending a loan by 7 days.
-- Daily overdue fine calculation based on calendar days past the due date (configurable rate).
+- Daily overdue fine calculation based on calendar days past the due date (configurable rate and currency symbol).
 - Return processing that records the return date, finalizes fines, and archives the transaction.
 
 ### Analytics Dashboard
@@ -62,9 +64,11 @@ If you find this project useful, please consider giving it a ⭐ on [GitHub](htt
 - Due-date reminders through SendGrid, standard SMTP, or a simulation mode that logs messages to the console when no credentials are configured.
 - Reminders can be triggered on demand from the web UI or run on a schedule.
 
-### User Interface
-- Custom CSS design system with no external UI framework.
-- Light and dark themes, with the preference persisted in `localStorage`.
+### User Interface & Security
+- Sidebar-driven, Libib-inspired catalog experience with **Cover Grid** and **List** view modes (persisted in `localStorage`).
+- Interactive **A–Z quick index bar**, alphabetical grouping, Open Library cover art with typographic fallback covers, and a **Quick-View modal**.
+- Global top search bar (`/` keyboard shortcut), light/dark theme toggle, and cache-busted static assets.
+- Session-backed **CSRF protection** on all `POST` forms and optional **Admin Login** (`ADMIN_PASSWORD`).
 - Responsive layout for desktop and mobile.
 
 ---
@@ -74,7 +78,7 @@ If you find this project useful, please consider giving it a ⭐ on [GitHub](htt
 | Layer | Technology |
 |---|---|
 | Backend | Python 3.10+, Flask 3 |
-| Database | SQLite 3 |
+| Database | SQLite 3 (local default) &amp; PostgreSQL (via `DATABASE_URL`) |
 | Frontend | Jinja2 templates, vanilla JavaScript, custom CSS |
 | Visualization | Chart.js 4 |
 | External API | Open Library |
@@ -87,21 +91,24 @@ If you find this project useful, please consider giving it a ⭐ on [GitHub](htt
 
 ```
 Library-Management-System/
-├── app.py               # Flask application: routes, data access, analytics, business logic
-├── send_reminders.py    # Email reminder engine (SendGrid / SMTP / simulation)
-├── requirements.txt     # Python dependencies
-├── Procfile             # Process definition for Render / Railway / Heroku
+├── app.py                     # Flask application: routes, dual DB, CSRF, auth, business logic
+├── send_reminders.py          # Email reminder engine (SendGrid / SMTP / simulation)
+├── requirements.txt           # Python dependencies
+├── Procfile                   # Process definition for Render / Railway / Heroku
+├── .env.example               # Example environment configuration template
 ├── static/
-│   └── style.css        # Design system with light/dark theme variables
+│   └── style.css              # Design system with light/dark theme variables
 └── templates/
-    ├── base.html        # Layout, navigation, flash messages, theme toggle
-    ├── index.html       # Analytics dashboard
-    ├── books.html       # Catalog with search, filtering, and export
-    ├── book_form.html   # Add/edit book form with barcode scanner and ISBN lookup
-    ├── members.html     # Patron directory and borrowing metrics
-    ├── member_form.html # Patron registration form
-    ├── issues.html      # Circulation table with fines, renewals, and returns
-    └── issue_form.html  # Checkout form with loan-duration presets
+    ├── base.html              # Sidebar layout, global search, toast alerts, theme toggle
+    ├── index.html             # Analytics dashboard
+    ├── books.html             # Cover grid / list catalog, A-Z index, quick-view modal
+    ├── book_form.html         # Add/edit book form with barcode scanner and ISBN lookup
+    ├── members.html           # Patron directory and borrowing metrics
+    ├── member_detail.html     # Patron profile and full borrowing history
+    ├── member_form.html       # Add/edit patron form
+    ├── issues.html            # Circulation table with status tabs, fines, renewals, returns
+    ├── issue_form.html        # Checkout form with loan-duration presets
+    └── login.html             # Optional admin sign-in page
 ```
 
 ---
@@ -139,13 +146,19 @@ On first launch, the SQLite database (`library.db`) is created automatically and
 
 ## Configuration
 
-All settings are read from environment variables.
+All settings are read from environment variables (see [`.env.example`](.env.example)).
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `SECRET_KEY` | Production | `dev-library-secret-key-2026` | Signing key for sessions and flash messages. **Always override in production.** |
+| `SECRET_KEY` | Production | Random 32 bytes | Signing key for sessions and CSRF tokens. **Always set a fixed secret in production.** |
+| `DATABASE_URL` | Production | none (SQLite) | PostgreSQL connection string (`postgresql://...`). Uses local `library.db` if unset. |
+| `ADMIN_USERNAME` | No | `admin` | Username for admin sign-in when `ADMIN_PASSWORD` is set. |
+| `ADMIN_PASSWORD` | No | none | Enables admin login protection across all routes when set; open demo mode if empty. |
 | `PORT` | Set by host | `5000` | Port the web server listens on. |
+| `CURRENCY_SYMBOL` | No | `₹` | Currency symbol displayed for fines across the UI and exports. |
 | `DAILY_FINE_RATE` | No | `5.0` | Overdue fine charged per day. |
+| `MAX_ACTIVE_LOANS` | No | `5` | Maximum concurrent active loans allowed per member. |
+| `MAX_RENEWALS` | No | `2` | Maximum number of renewals allowed per loan. |
 | `REMINDER_DAYS_BEFORE` | No | `2` | Days before the due date to send a reminder. |
 | `SENDGRID_API_KEY` | No | none | SendGrid API key. |
 | `SENDER_EMAIL` | No | `library@example.com` | Verified sender address. |
@@ -209,8 +222,8 @@ The reference instance is already live on Render at <https://library-management-
 
 ### Production notes
 
-- SQLite stores data in a local file. On hosts with an ephemeral filesystem (including most free tiers), data is lost on redeploy or restart unless you attach a persistent disk or migrate to a managed database.
-- Set a strong, unique `SECRET_KEY` before exposing the application publicly.
+- SQLite stores data in a local file (`library.db`). On hosts with an ephemeral filesystem (including most free tiers), set `DATABASE_URL` to a managed PostgreSQL database (such as Render Postgres, Neon, or Supabase) so data persists across redeploys.
+- Set a strong, unique `SECRET_KEY` and `ADMIN_PASSWORD` before exposing the application publicly.
 
 ---
 
