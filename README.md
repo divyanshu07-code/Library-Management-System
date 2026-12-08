@@ -9,7 +9,7 @@
 
 LibraryOS is a web-based library management system built with Python, Flask, and SQLite. It covers the full circulation lifecycle (cataloging, issuing, renewing, returning, and fine calculation) and adds an analytics dashboard, ISBN-based metadata lookup, automated due-date email reminders, and CSV exports.
 
-**Live demo:** <https://library-management-system-1-4v7z.onrender.com/> (deployed on Render)
+**Live demo:** <https://library-management-system-xaej.onrender.com/> (deployed on Render)
 
 > The demo runs on a free-tier host and may take a short while to wake up on the first request.
 
